@@ -131,20 +131,20 @@ try {
         const legacy = LEGACY_STARTUP_COMMANDS[0];
         const r = resolveStartupCommand(legacy, homeInstall, ROOT);
         check("升级遗留的机器专属命令被忽略并回退自动探测",
-            r.command.includes(installBin) && /0\.7\.4|自动探测/.test(r.warning), r.warning);
+            r.command.includes(installBin) && /0\.7\.4|auto-detection/.test(r.warning), r.warning);
         const ok = resolveStartupCommand(`node "${installBin}" web --port {port}`, homeInstall, ROOT);
         check("用户手填且有效的命令原样使用（不覆盖用户意图）",
             ok.command === `node "${installBin}" web --port {port}` && ok.warning === "", ok.source);
         const stale = resolveStartupCommand('node "C:\\nope\\dsh\\lib\\bin.js" web --port {port}', homeInstall, ROOT);
         check("陈旧显式路径被报出并绕过（回退探测，而不是静默 120s 超时）",
-            stale.command.includes(installBin) && /不存在/.test(stale.warning), stale.warning);
+            stale.command.includes(installBin) && /does not exist/.test(stale.warning), stale.warning);
     });
 
     // 6) 什么都探测不到：大声失败 + 列出已探测目录
     withPath(null, () => {
         const r = detectDsh(homeNone, ROOT);
         check("探测不到时消息列出已探测目录（可诊断）",
-            !r.found && /已探测/.test(r.message) && Array.isArray(r.probed) && r.probed.length > 0, r.message);
+            !r.found && /checked:/.test(r.message) && Array.isArray(r.probed) && r.probed.length > 0, r.message);
         const res = resolveStartupCommand("", homeNone, ROOT);
         check("探测不到且未配置 → 命令为空 + 明确原因（不静默）",
             res.command === "" && !!res.warning, res.warning);

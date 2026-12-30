@@ -157,7 +157,7 @@ try {
     //    服务器会用**自己进程的 cwd** 建会话（静默落到无关目录 + 显示「未分组」）。
     let threw = null;
     try { await api.createSession(null); } catch (e) { threw = e.message; }
-    check("拿不到工作区时大声失败（不盲建到服务器 cwd）", !!threw && /工作区尚未就绪/.test(threw), threw || "没有抛错（危险）");
+    check("拿不到工作区时大声失败（不盲建到服务器 cwd）", !!threw && /workspace is not ready/.test(threw), threw || "没有抛错（危险）");
 } catch (e) {
     console.error("中断：", e.message);
 } finally {

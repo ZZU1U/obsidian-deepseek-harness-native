@@ -172,22 +172,22 @@ function resolveStartupCommand(configured, homeDir, cwd) {
     const isLegacy = LEGACY_STARTUP_COMMANDS.includes(raw);
     if (raw && !isLegacy) {
         const miss = missingScriptOf(raw);
-        if (!miss) return { command: raw, source: "设置里的启动命令", warning: "" };
+        if (!miss) return { command: raw, source: "Startup command from settings", warning: "" };
         const d = detectDsh(homeDir, cwd);
         return {
             command: d.found ? d.startupCommand : raw,
-            source: d.found ? "自动探测（设置里的命令已失效）" : "设置里的启动命令（引用的文件不存在）",
-            warning: "设置里的启动命令引用的文件不存在：" + miss +
-                (d.found ? "；已改用自动探测到的命令：" + d.startupCommand
-                    : "；自动探测也没找到 DSH，启动大概率仍会失败"),
+            source: d.found ? "Auto-detected (command in settings is no longer valid)" : "Startup command from settings (referenced file does not exist)",
+            warning: "The file referenced by the startup command in settings does not exist: " + miss +
+                (d.found ? "; switched to the auto-detected command: " + d.startupCommand
+                    : "; auto-detection also found no DSH, so startup will probably still fail"),
         };
     }
     const d = detectDsh(homeDir, cwd);
-    if (!d.found) return { command: "", source: "未探测到 DSH", warning: d.message };
+    if (!d.found) return { command: "", source: "DSH not detected", warning: d.message };
     return {
         command: d.startupCommand,
-        source: "自动探测：" + d.message,
-        warning: isLegacy ? "设置里的启动命令来自 0.7.4 内置的机器专属默认值，已忽略并改用自动探测" : "",
+        source: "Auto-detected: " + d.message,
+        warning: isLegacy ? "The startup command in settings is the machine-specific default built into 0.7.4; it was ignored and auto-detection is used instead" : "",
     };
 }
 function detectDsh(homeDir, cwd) {
@@ -199,7 +199,7 @@ function detectDsh(homeDir, cwd) {
             dir: "",
             startupCommand: "dsh web --port {port}",
             startupCwd: cwd || process.cwd(),
-            message: "已在 PATH 中找到 dsh（直接用 `dsh web` 启动）",
+            message: "Found dsh in PATH (launching directly with `dsh web`)",
         };
     }
     const probed = defaultDshCandidates(homeDir, cwd);
@@ -213,7 +213,7 @@ function detectDsh(homeDir, cwd) {
                 dir,
                 startupCommand: nodeCommandFor(bin),
                 startupCwd: dir,
-                message: "已找到 DSH 部署：" + dir,
+                message: "DSH deployment found: " + dir,
             };
         }
     }
@@ -228,13 +228,13 @@ function detectDsh(homeDir, cwd) {
                 dir,
                 startupCommand: cmd,
                 startupCwd: dir,
-                message: "已找到 DSH 仓库：" + dir,
+                message: "DSH repository found: " + dir,
             };
         }
     }
     return {
         found: false, kind: "none", dir: "", startupCommand: "", startupCwd: "", probed,
-        message: "未检测到 DSH 安装（PATH 里没有 dsh，已探测：" + probed.join("、") + "）",
+        message: "No DSH installation detected (dsh is not in PATH; checked: " + probed.join(", ") + ")",
     };
 }
 /** 用 spawn 跑一条命令并实时把进度通过 onStep 回调上抛（避免长任务阻塞 UI） */
@@ -243,13 +243,13 @@ function spawnStep(cmd, args, opts, onStep) {
     return new Promise((resolve) => {
         let child;
         try { child = cp.spawn(cmd, args, { windowsHide: true, ...opts }); }
-        catch (e) { resolve({ ok: false, out: "", err: "spawn 失败：" + (e && e.message || String(e)) }); return; }
+        catch (e) { resolve({ ok: false, out: "", err: "spawn failed: " + (e && e.message || String(e)) }); return; }
         let out = "", err = "";
         let killed = false;
         const killTimer = setTimeout(() => {
             killed = true;
             try { child.kill(); } catch (_e) {}
-            resolve({ ok: false, out, err: (err || "（超时，已终止）") + " [timeout " + (opts && opts.timeout || INSTALL_TIMEOUT_MS) + "ms]" });
+            resolve({ ok: false, out, err: (err || " (timed out; terminated)") + " [timeout " + (opts && opts.timeout || INSTALL_TIMEOUT_MS) + "ms]" });
         }, (opts && opts.timeout) || INSTALL_TIMEOUT_MS);
         child.stdout.on("data", (b) => {
             const s = b.toString(); out += s;
@@ -271,20 +271,20 @@ function spawnStep(cmd, args, opts, onStep) {
 async function installDsh(targetDir, onStep, repoUrl) {
     const fs = require("fs");
     const path = require("path");
-    if (!targetDir) return { ok: false, message: "目标目录为空" };
+    if (!targetDir) return { ok: false, message: "Target directory is empty" };
     if (fs.existsSync(targetDir) && isDshRepo(targetDir)) {
-        return { ok: true, message: "目录已是 DSH 仓库：" + targetDir, dir: targetDir };
+        return { ok: true, message: "Directory is already a DSH repository: " + targetDir, dir: targetDir };
     }
     if (fs.existsSync(targetDir)) {
         // 非空且不是 DSH 仓库——不动用户的目录，告知手动
-        return { ok: false, message: "目标目录已存在且不是 DSH 仓库，请先清空或换一个目录：" + targetDir };
+        return { ok: false, message: "Target directory already exists and is not a DSH repository. Empty it or choose another directory: " + targetDir };
     }
     // 依赖检查
-    if (!hasBin("git")) return { ok: false, message: "缺少依赖：git（请先安装 git）" };
-    if (!hasBin("node")) return { ok: false, message: "缺少依赖：node（请先安装 Node.js）" };
+    if (!hasBin("git")) return { ok: false, message: "Missing dependency: git (install git first)" };
+    if (!hasBin("node")) return { ok: false, message: "Missing dependency: node (install Node.js first)" };
     const stepNotify = (msg) => { if (onStep) onStep({ phase: msg }); };
     // 1) git clone
-    stepNotify("正在 clone DSH 仓库（首次可能较慢）…");
+    stepNotify("Cloning the DSH repository (the first run may be slow)...");
     const r1 = await spawnStep("git", [
         "clone", "--depth", "1",
         "--config", "http.postBuffer=524288000",
@@ -292,21 +292,21 @@ async function installDsh(targetDir, onStep, repoUrl) {
         "--config", "http.lowSpeedTime=30",
         repoUrl || DEFAULT_DSH_REPO_URL, targetDir,
     ], { timeout: INSTALL_TIMEOUT_MS });
-    if (!r1.ok) return { ok: false, message: "git clone 失败：" + (r1.err || r1.out).slice(0, 300) };
+    if (!r1.ok) return { ok: false, message: "git clone failed: " + (r1.err || r1.out).slice(0, 300) };
     if (!fs.existsSync(targetDir) || !isDshRepo(targetDir)) {
-        return { ok: false, message: "clone 完成但目录不是 DSH 仓库，请检查网络或目录权限" };
+        return { ok: false, message: "Clone finished, but the directory is not a DSH repository. Check your network connection or directory permissions." };
     }
     // 2) pnpm install（有 pnpm 用 pnpm，否则 npm install）
     if (hasBin("pnpm")) {
-        stepNotify("正在 pnpm install（首次较慢，可能数分钟）…");
+        stepNotify("Running pnpm install (the first run may take a few minutes)...");
         const r2 = await spawnStep("pnpm", ["-C", targetDir, "install"], { timeout: INSTALL_TIMEOUT_MS });
         if (!r2.ok) {
-            return { ok: true, message: "clone 成功，但 pnpm install 失败：\n" + (r2.err || r2.out).slice(0, 500) + "\n\n请手动到 " + targetDir + " 跑 `pnpm install`", dir: targetDir };
+            return { ok: true, message: "Clone succeeded, but pnpm install failed:\n" + (r2.err || r2.out).slice(0, 500) + "\n\nPlease go to " + targetDir + " and run `pnpm install` manually", dir: targetDir };
         }
     } else {
-        stepNotify("未检测到 pnpm，跳过 install（请手动跑 npm install）…");
+        stepNotify("pnpm not detected; skipping install (run npm install manually)...");
     }
-    return { ok: true, message: "DSH 安装完成：" + targetDir, dir: targetDir };
+    return { ok: true, message: "DSH installation complete: " + targetDir, dir: targetDir };
 }
 
 /* ====================================================================
@@ -423,14 +423,14 @@ class ServiceManager {
         // 那正是 2026-10-08 用户被误导的原因（插件在找已经不存在的旧 CLI）。
         if (this.opts.instanceKind === "desktop") {
             const exe = desktopAppExe();
-            return "桌面版 App 没在运行（端口每次启动自动发现）" +
-                (exe ? "；可在插件设置里点「打开桌面版 App」，或直接用桌面图标启动它"
-                     : "；也没找到桌面版安装（%LOCALAPPDATA%\\Programs\\DeepSeek Harness）");
+            return "The desktop app is not running (its port is discovered automatically on each launch)" +
+                (exe ? "; open it from the plugin settings ('Open desktop app') or launch it from its desktop icon"
+                     : "; no desktop installation was found either (%LOCALAPPDATA%\\Programs\\DeepSeek Harness)");
         }
         if (this.spawnError) return this.spawnError;
-        if (!this.opts.autoStart) return `127.0.0.1:${this.opts.port} 无服务，且自动启动已关闭`;
-        if (this.spawned) return `DSH 服务已停止（进程退出或端口 ${this.opts.port} 无响应）`;
-        return `127.0.0.1:${this.opts.port} 无服务`;
+        if (!this.opts.autoStart) return `127.0.0.1:${this.opts.port} has no service, and auto-start is disabled`;
+        if (this.spawned) return `DSH service stopped (the process exited or port ${this.opts.port} is not responding)`;
+        return `127.0.0.1:${this.opts.port} has no service`;
     }
     async ensureOnline() {
         if (await this.probe()) return { kind: "online" };
@@ -438,18 +438,18 @@ class ServiceManager {
         // 也不在这里等固定端口——0.2.1 起端口每次启动都变，由插件上层
         // ensureServiceOnline() 打开 App 后**重新发现**端口再探活（见 waitForDesktopInstance）。
         if (this.opts.instanceKind === "desktop") {
-            return { kind: "failed", message: this.describeOffline() + "（端口由插件运行时自动发现）" };
+            return { kind: "failed", message: this.describeOffline() + " (the port is discovered automatically by the plugin at runtime)" };
         }
         if (!this.opts.autoStart) return { kind: "failed", message: this.describeOffline() };
         this.start();
         const deadline = Date.now() + this.opts.readyTimeoutMs;
         while (Date.now() < deadline) {
-            if (this.disposed) return { kind: "failed", message: "插件已卸载" };
-            if (this.spawnError) return { kind: "failed", message: "启动失败：" + this.spawnError };
+            if (this.disposed) return { kind: "failed", message: "Plugin unloaded" };
+            if (this.spawnError) return { kind: "failed", message: "Launch failed: " + this.spawnError };
             await delay(this.opts.pollIntervalMs);
             if (await this.probe()) return { kind: "online" };
         }
-        return { kind: "failed", message: `等待服务就绪超时（${Math.ceil(this.opts.readyTimeoutMs / 1000)}s）` };
+        return { kind: "failed", message: `Timed out waiting for the service to become ready (${Math.ceil(this.opts.readyTimeoutMs / 1000)}s)` };
     }
     start() {
         if (this.disposed || this.child) return;
@@ -459,7 +459,7 @@ class ServiceManager {
         this.startupSource = resolved.source;
         const { command, args } = tokenizeCommand(resolved.command);
         if (!command) {
-            this.spawnError = "启动命令为空，且未自动探测到 DSH 安装；请在设置里填启动命令，或用「一键检测并填入」";
+            this.spawnError = "The startup command is empty and no DSH installation was auto-detected. Enter a startup command in settings or use 'Detect and fill'.";
             return;
         }
         const child = spawnLaunch(command, args, this.opts.startupCwd, this.opts.detached);
@@ -467,7 +467,7 @@ class ServiceManager {
         this.spawned = true;
         child.on("exit", (code) => {
             this.child = null;
-            if (code !== 0 && code !== null) this.spawnError = this.spawnError || `进程退出，代码 ${code}`;
+            if (code !== 0 && code !== null) this.spawnError = this.spawnError || `Process exited with code ${code}`;
         });
         child.on("error", (err) => {
             this.spawnError = err.message;
@@ -770,8 +770,8 @@ function dshUiRenderNode(n, deep) {
         case "code":
             return '<div class="dui-codeblock">' + dshUiEsc(n.code) + "</div>";
         case "copy": {
-            const label = n.label || "复制";
-            return '<span class="dui-copy" data-copy="' + dshUiEsc(n.text || "") + '" data-label="' + dshUiEsc(label) + '" title="点击复制">' + dshUiEsc(label) + " 📋</span>";
+            const label = n.label || "Copy";
+            return '<span class="dui-copy" data-copy="' + dshUiEsc(n.text || "") + '" data-label="' + dshUiEsc(label) + "\" title=\"Click to copy\">" + dshUiEsc(label) + " 📋</span>";
         }
         case "tabs": {
             const tabs = n.tabs || [];
@@ -814,14 +814,14 @@ function dshUiRenderNode(n, deep) {
         }
         case "mermaid": {
             const svg = dshUiMermaidSvg(n.code);
-            return svg || '<div class="dui-callout dui-co-info"><div class="dui-callout-title">Mermaid 图</div><div class="dui-callout-content">' + dshUiEsc(n.code || "") + "</div></div>";
+            return svg || "<div class=\"dui-callout dui-co-info\"><div class=\"dui-callout-title\">Mermaid diagram</div><div class=\"dui-callout-content\">" + dshUiEsc(n.code || "") + "</div></div>";
         }
         case "plot": {
             const svg = dshUiPlotSvg(n);
-            return svg || '<div class="dui-callout dui-co-info"><div class="dui-callout-title">函数图</div><div class="dui-callout-content">该组件无法在本地渲染（表达式不支持或超出白名单）。</div></div>';
+            return svg || "<div class=\"dui-callout dui-co-info\"><div class=\"dui-callout-title\">Function plot</div><div class=\"dui-callout-content\">This component cannot be rendered locally (unsupported expression or outside the whitelist).</div></div>";
         }
         case "scene3d":
-            return '<div class="dui-callout dui-co-info"><div class="dui-callout-title">3D 场景</div><div class="dui-callout-content">该组件仅在网页版渲染。</div></div>';
+            return "<div class=\"dui-callout dui-co-info\"><div class=\"dui-callout-title\">3D scene</div><div class=\"dui-callout-content\">This component only renders in the web version.</div></div>";
         case "avatar":
             return '<span class="dui-badge">👤 ' + dshUiEsc(n.name || "") + "</span>";
         case "breadcrumb":
@@ -850,7 +850,7 @@ function dshUiRenderSpec(spec) {
 
 /* ==== AUTH-PURE-BEGIN — v012 铸 cookie 纯函数区（回归：node scripts/auth-regress.mjs） ==== */
 const AUTH_COOKIE_PREFIX = "dsh-auth-";
-const AUTH_SECRET_RECORD = /browser-session:[\s\S]*?secret:\s*([A-Za-z0-9_-]+)/;
+const AUTH_SECRET_RECORD = /client-connection\/browser-session:[\s\S]*?secret:\s*([A-Za-z0-9_-]+)/;
 const AUTH_COOKIE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000; // 远低于服务器 30 天上限
 const AUTH_SECRET_BYTES = 32;
 
@@ -875,7 +875,7 @@ function authReadSecret(credentialsPath) {
 function authMintCookie(authority, secret) {
     const name = AUTH_COOKIE_PREFIX + authB64u(crypto.createHash("sha256").update(authority).digest());
     const issuedAt = Date.now() - 1000; // 容忍时钟偏移（issuedAt <= now）
-    const body = authB64u(Buffer.from(JSON.stringify({ version: 1, authority, issuedAt, expiresAt: issuedAt + AUTH_COOKIE_LIFETIME_MS })));
+    const body = authB64u(Buffer.from(JSON.stringify({ version: 1, deviceKind: "unknown", nonce: authB64u(crypto.randomBytes(16)), authority, issuedAt, expiresAt: issuedAt + AUTH_COOKIE_LIFETIME_MS })));
     const value = `v1.${body}.${authB64u(crypto.createHmac("sha256", secret).update(body).digest())}`;
     return { name, value };
 }
@@ -1122,7 +1122,7 @@ class V012Mux {
             if (this.opts.onReady) this.opts.onReady();
         });
         req.on("response", (res) => {
-            console.error("[dsh-native v012] mux 握手失败:", res.statusCode);
+            console.error("[dsh-native v012] mux handshake failed:", res.statusCode);
             res.resume();
             req.destroy();
             this.scheduleReconnect();
@@ -1170,7 +1170,7 @@ class V012Mux {
             else { this.streams.delete(frame.streamId); entry.onError({ code: String((frame.error && frame.error.code) || "stream-error"), message: String((frame.error && frame.error.message) || "stream error") }); }
             return;
         }
-        console.warn("[dsh-native v012] 未预期帧类型:", frame.type);
+        console.warn("[dsh-native v012] Unexpected frame type:", frame.type);
     }
     openPersistentStreams() {
         // 旧代句柄随 socket 一起死了：全部丢弃重开
@@ -1191,7 +1191,7 @@ class V012Mux {
                     }
                     // snapshot 帧是 REST 历史的事，这里忽略
                 },
-                onError: () => console.warn(`[dsh-native v012] follow 错误: ${sessionId}`),
+                onError: () => console.warn(`[dsh-native v012] follow error: ${sessionId}`),
             });
     }
     onControl(value) {
@@ -1346,17 +1346,17 @@ class DshApi {
                 throw: false,
             });
         } catch (e) {
-            throw new Error(`DSH RPC ${method} 网络错误：${e && e.message ? e.message : String(e)} (${url})`);
+            throw new Error(`DSH RPC ${method} network error: ${e && e.message ? e.message : String(e)} (${url})`);
         }
         if (resp.status < 200 || resp.status >= 300) {
             throw new Error(`DSH RPC ${method} HTTP ${resp.status} (${url})`);
         }
         let json;
         try { json = typeof resp.json === "function" ? resp.json : JSON.parse(resp.text || ""); }
-        catch (e) { throw new Error(`DSH RPC ${method} 返回非 JSON：${(resp.text || "").slice(0, 200)}`); }
+        catch (e) { throw new Error(`DSH RPC ${method} returned invalid JSON: ${(resp.text || "").slice(0, 200)}`); }
         if (json.result && json.result.ok) return json.result.value;
         const err = json.result && json.result.error ? JSON.stringify(json.result.error) : "unknown";
-        throw new Error(`DSH RPC ${method} 失败: ${err}`);
+        throw new Error(`DSH RPC ${method} failed: ${err}`);
     }
 
     /** v012(0.1.2+)：斜杠端点 + {args} 信封 + cookie。结构特殊的方法逐一适配，
@@ -1365,7 +1365,7 @@ class DshApi {
         // 结构特殊方法优先
         if (method === "session.history") return this.v012History(payload);
         if (method === "workspace.list") {
-            if (!this.mux) throw new Error("workspace.list: v012 流桥未就绪");
+            if (!this.mux) throw new Error("workspace.list: v012 stream bridge is not ready");
             const res = await this.mux.workspacesOnce();
             return { items: res.items || [] };
         }
@@ -1446,7 +1446,7 @@ class DshApi {
     /** legacy session.history 在 v012 上的实现：首屏 = session/follow 一次性快照
      *  （顺带拿翻页游标），更早页 = session/page。 */
     async v012History(payload) {
-        if (!this.mux) throw new Error("session.history: v012 流桥未就绪");
+        if (!this.mux) throw new Error("session.history: v012 stream bridge is not ready");
         if (!payload || payload.beforeSeq === undefined || payload.beforeSeq === null) {
             const snap = await this.mux.snapshotOnce(payload.sessionId, payload.maxMessages != null ? payload.maxMessages : 24);
             if (snap.cursor !== undefined) this.historyCursor.set(payload.sessionId, snap.cursor);
@@ -1485,26 +1485,26 @@ class DshApi {
                 headers: { ...(this.auth ? this.auth.cookieHeader() : {}) },
             });
         } catch (e) {
-            throw new Error(`DSH RPC ${endpoint} 网络错误：${e && e.message ? e.message : String(e)}`);
+            throw new Error(`DSH RPC ${endpoint} network error: ${e && e.message ? e.message : String(e)}`);
         }
         if ((resp.status === 401 || resp.status === 403) && !isRetry && this.auth) {
             this.auth.invalidate();
             const ok = await this.auth.ensureCookie(this.baseUrl);
-            if (!ok) throw new Error("DSH 0.1.2+ 服务器需要授权（token/credentials 均不可用）");
+            if (!ok) throw new Error("The DSH 0.1.2+ server requires authentication (neither a token nor credentials are available)");
             return this.v012Request(endpoint, args, true);
         }
         if (resp.status === 401 || resp.status === 403) {
-            throw new Error("DSH 0.1.2+ 认证失败：token 无效或已过期");
+            throw new Error("DSH 0.1.2+ authentication failed: the token is invalid or has expired");
         }
         if (resp.status < 200 || resp.status >= 300) {
             throw new Error(`DSH RPC ${endpoint} HTTP ${resp.status} (${url})`);
         }
         let json;
         try { json = typeof resp.json === "function" ? resp.json : JSON.parse(resp.text || ""); }
-        catch (e) { throw new Error(`DSH RPC ${endpoint} 返回非 JSON：${(resp.text || "").slice(0, 200)}`); }
+        catch (e) { throw new Error(`DSH RPC ${endpoint} returned invalid JSON: ${(resp.text || "").slice(0, 200)}`); }
         if (json && json.type === "server-response" && json.result && json.result.ok) return json.result.value;
         const err = json && json.result && json.result.error ? JSON.stringify(json.result.error) : "unknown";
-        throw new Error(`DSH RPC ${endpoint} 失败: ${err}`);
+        throw new Error(`DSH RPC ${endpoint} failed: ${err}`);
     }
 
     async respond(rpcIdValue, value) {
@@ -1513,7 +1513,7 @@ class DshApi {
             const v = (value || {});
             const outcomeValue = "answer" in v ? v.answer : ("outcome" in v ? v.outcome : value);
             const clientId = this.mux && this.mux.eventsClientId;
-            if (!clientId) return { ok: false, error: "$events 未就绪（clientId 未知）" };
+            if (!clientId) return { ok: false, error: "$events is not ready (clientId is unknown)" };
             try {
                 const res = await this.v012Request("$events/result", {
                     clientId,
@@ -1571,7 +1571,7 @@ class DshApi {
         const sl = await this.call("session.list", {});
         return ((sl && sl.items) || [])
             .filter((i) => i.origin === "subagent" && i.parentSessionId === parentSessionId)
-            .map((i) => ({ sessionId: i.sessionId, title: typeof i.title === "string" && i.title ? i.title : "（子代理）", running: !!i.running, updatedAt: i.updatedAt }));
+            .map((i) => ({ sessionId: i.sessionId, title: typeof i.title === "string" && i.title ? i.title : " (subagent)", running: !!i.running, updatedAt: i.updatedAt }));
     }
     async subagentPrompt(childId, text) {
         return this.call("session.prompt", { sessionId: childId, mode: "queue", content: [{ type: "text", text }] });
@@ -1623,7 +1623,7 @@ class DshApi {
         // 拿不到任何去处时必须大声失败：session/create 在 workspaceId/cwd 都缺时，服务器会用
         // **自己进程的 cwd** 建会话（静默落到无关目录、且在 DSH 本体显示「未分组」）——比报错更糟。
         // 可达路径：DSH 服务重启后面板把 this.workspace 置空，此时点「新建会话」。
-        if (!payload) throw new Error("无法新建会话：工作区尚未就绪（workspaceId/path 都没有），请重连 DSH 后重试");
+        if (!payload) throw new Error("Cannot create a new session: the workspace is not ready (neither workspaceId nor path is available). Reconnect to DSH and try again.");
         return this.call("session.create", payload);
     }
     async prompt(sessionId, textOrParts, mode = "queue") {
@@ -2548,7 +2548,7 @@ class DshFold {
                     key: String(d.callId != null ? d.callId : `tc${this._lastSeq}`),
                     name: meta ? meta.displayName : d.name,
                     args,
-                    label: meta ? meta.label : String(d.name || "工具"),
+                    label: meta ? meta.label : String(d.name || "Tool"),
                 });
                 break;
             }
@@ -2564,7 +2564,7 @@ class DshFold {
             case "step/start": {
                 const d = (ev.data || {});
                 const key = `st:${d.id != null ? d.id : `${d.turn != null ? d.turn : "?"}-${d.step != null ? d.step : "?"}`}`;
-                this._toolActivity({ key, name: d.title || d.name, label: `📍 ${d.title || d.name || `步骤 ${d.step != null ? d.step : ""}`}`.trim() });
+                this._toolActivity({ key, name: d.title || d.name, label: `📍 ${d.title || d.name || `Step ${d.step != null ? d.step : ""}`}`.trim() });
                 break;
             }
             case "step/end": {
@@ -2620,7 +2620,7 @@ class DshFold {
                     key: String(chunk.callId != null ? chunk.callId : (chunk.toolCallId != null ? chunk.toolCallId : (chunk.id != null ? chunk.id : `c${this._lastSeq}`))),
                     name: meta ? meta.displayName : name,
                     args,
-                    label: meta ? meta.label : String(name || "工具"),
+                    label: meta ? meta.label : String(name || "Tool"),
                 });
                 break;
             }
@@ -2641,14 +2641,14 @@ class DshFold {
                 this._toolActivity({
                     key: `sa:${chunk.subagentId != null ? chunk.subagentId : (chunk.id != null ? chunk.id : this._lastSeq)}`,
                     name: chunk.name != null ? chunk.name : chunk.agentId,
-                    label: `👥 子代理 ${chunk.name || chunk.agentId || ""}${chunk.task ? `（${String(chunk.task).slice(0, 30)}）` : ""}`,
+                    label: `👥 Subagent ${chunk.name || chunk.agentId || ""}${chunk.task ? ` (${String(chunk.task).slice(0, 30)})` : ""}`,
                 });
                 break;
             case "subagent-end":
                 this._finishTool(`sa:${chunk.subagentId != null ? chunk.subagentId : (chunk.id != null ? chunk.id : "")}`, foldResultPreviewOf(chunk.result), !!chunk.error);
                 break;
             case "step-start":
-                this._toolActivity({ key: `st:${chunk.id != null ? chunk.id : this._lastSeq}`, name: chunk.title, label: `📍 ${chunk.title || chunk.name || "步骤"}` });
+                this._toolActivity({ key: `st:${chunk.id != null ? chunk.id : this._lastSeq}`, name: chunk.title, label: `📍 ${chunk.title || chunk.name || "Steps"}` });
                 break;
             case "step-end":
                 this._finishTool(`st:${chunk.id != null ? chunk.id : ""}`, "", false);
@@ -2755,7 +2755,7 @@ function foldSubagentMeta(name, args) {
         (typeof a.prompt === "string" ? a.prompt.split("\n", 1)[0].slice(0, 40) : "") ||
         (typeof a.objective === "string" ? a.objective.split("\n", 1)[0].slice(0, 40) : "") ||
         "";
-    return { label: `👥 子代理${desc ? ` · ${desc.slice(0, 50)}` : ""}`, displayName: desc.slice(0, 50) || String(name) };
+    return { label: `👥 Subagent${desc ? ` · ${desc.slice(0, 50)}` : ""}`, displayName: desc.slice(0, 50) || String(name) };
 }
 
 function foldArgsPreview(args) {
@@ -2889,7 +2889,7 @@ function foldTurnError(data) {
     const err = (reason.error && typeof reason.error === "object") ? reason.error : {};
     const message = (typeof err.message === "string" && err.message)
         ? err.message
-        : (typeof reason.message === "string" && reason.message ? reason.message : "回合以错误结束（服务端未提供详情）");
+        : (typeof reason.message === "string" && reason.message ? reason.message : "The turn ended with an error (the server provided no details)");
     return { message, code: typeof err.code === "string" ? err.code : "" };
 }
 
@@ -3093,7 +3093,7 @@ function desktopCandidates(desktopPorts) {
     return list.map((port) => ({
         kind: "desktop",
         port,
-        label: "桌面版 App（127.0.0.1:" + port + (uniq.length ? "，自动发现" : "，兼容端口") + "）",
+        label: "Desktop app (127.0.0.1:" + port + (uniq.length ? ", auto-discovered" : ", compatibility port") + ")",
     }));
 }
 
@@ -3102,7 +3102,7 @@ function instanceCandidates(settings, desktopPorts) {
     const st = settings || {};
     const mode = INSTANCE_MODES.includes(st.instance) ? st.instance : "auto";
     const legacyPort = Number(st.port) > 0 ? Number(st.port) : LEGACY_WEB_PORT;
-    const legacy = { kind: "legacy", port: legacyPort, label: "旧版 dsh web（127.0.0.1:" + legacyPort + "）" };
+    const legacy = { kind: "legacy", port: legacyPort, label: "Legacy dsh web (127.0.0.1:" + legacyPort + ")" };
     const desktops = desktopCandidates(desktopPorts);
     if (mode === "desktop") return desktops;
     if (mode === "legacy") return [legacy];
@@ -3207,15 +3207,15 @@ async function discoverDesktopPortsViaPowerShell(appPath) {
         "$ports | Sort-Object -Unique } } catch { 'DISCOVERY_ERROR' }";
     const res = await runCapture("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], DISCOVERY_TIMEOUT_MS);
     if (res.err) {
-        _discoveryNote = "端口自动发现失败（PowerShell 不可用或被策略禁止）";
+        _discoveryNote = "Port auto-discovery failed (PowerShell is unavailable or blocked by policy)";
         return [];
     }
     if (res.stdout.includes("NO_NETTCPIP")) {
-        _discoveryNote = "端口自动发现不可用（系统缺少 NetTCPIP 模块）";
+        _discoveryNote = "Port auto-discovery is unavailable (the system is missing the NetTCPIP module)";
         return [];
     }
     if (res.stdout.includes("DISCOVERY_ERROR")) {
-        _discoveryNote = "端口自动发现失败（PowerShell 执行出错）";
+        _discoveryNote = "Port auto-discovery failed (PowerShell returned an error)";
         return [];
     }
     return [...new Set(res.stdout.split(/\r?\n/).map((s) => s.trim()).filter((s) => /^\d+$/.test(s)).map(Number))]
@@ -3239,7 +3239,7 @@ async function discoverDesktopPorts(appPath) {
         if (slow.length > 0) _discoveryNote = "";
         return slow;
     } catch (e) {
-        _discoveryNote = "端口自动发现失败：" + (e && e.message ? e.message : String(e));
+        _discoveryNote = "Port auto-discovery failed: " + (e && e.message ? e.message : String(e));
         return [];
     }
 }
@@ -3283,9 +3283,9 @@ function tokenLineOf(tokenUsage) {
     const inputTotal = cacheRead + uncached;
     const output = Number(v.outputTokens) || 0;
     const parts = [];
-    if (inputTotal > 0) parts.push(`缓存命中 ${Math.round((100 * cacheRead) / inputTotal)}%`);
-    if (inputTotal > 0) parts.push(`输入 ${fmtTokenCount(inputTotal)} tok`);
-    if (output > 0) parts.push(`输出 ${fmtTokenCount(output)} tok`);
+    if (inputTotal > 0) parts.push(`Cache hits ${Math.round((100 * cacheRead) / inputTotal)}%`);
+    if (inputTotal > 0) parts.push(`Input ${fmtTokenCount(inputTotal)} tok`);
+    if (output > 0) parts.push(`Output ${fmtTokenCount(output)} tok`);
     return parts.join("  ·  ");
 }
 /* ==== STATS-PURE-END ==== */
@@ -3319,7 +3319,7 @@ function subagentMeta(name, args) {
         (typeof a.prompt === "string" ? a.prompt.split("\n", 1)[0].slice(0, 40) : "") ||
         (typeof a.objective === "string" ? a.objective.split("\n", 1)[0].slice(0, 40) : "") ||
         "";
-    return "👥 子代理" + (desc ? " · " + desc.slice(0, 50) : "");
+    return "👥 Subagent" + (desc ? " · " + desc.slice(0, 50) : "");
 }
 
 /* ====================================================================
@@ -3404,16 +3404,16 @@ class DshNativeView extends ItemView {
                 const box = root.createDiv();
                 box.style.cssText = "padding:16px;font-family:var(--font-monospace,monospace);font-size:12px;line-height:1.5;color:#c00;background:#fff;white-space:pre-wrap;word-break:break-word;overflow:auto;height:100%;box-sizing:border-box;";
                 const t = box.createEl("div");
-                t.textContent = `❌ DSH 面板初始化失败 @ ${where}`;
+                t.textContent = `❌ Failed to initialize the DSH panel @ ${where}`;
                 t.style.cssText = "font-weight:700;color:#c00;";
                 const pre = box.createEl("pre");
                 pre.textContent = msg;
                 pre.style.cssText = "white-space:pre-wrap;margin:8px 0 0 0;color:#333;";
                 const hint = box.createEl("div");
-                hint.textContent = "→ 把这段红字截图给我，我会按堆栈定位修复。";
+                hint.textContent = "→ Screenshot this red text for me and I will use the stack trace to fix it.";
                 hint.style.cssText = "color:#666;margin-top:12px;";
             } catch (_) {
-                root.textContent = `DSH 面板初始化失败 @ ${where}: ${msg}`;
+                root.textContent = `DSH panel initialization failed @ ${where}: ${msg}`;
             }
         };
 
@@ -3436,7 +3436,7 @@ class DshNativeView extends ItemView {
         catch (e) { return fatal("createSpan statusDot", e); }
         // 标题按钮：显示当前会话标题 + 下拉箭头，点击展开会话列表（对齐 VSCode title-btn）
         try {
-            this.titleBtn = headerTop.createEl("button", { cls: "dsh-title-btn", attr: { title: "点击切换会话" } });
+            this.titleBtn = headerTop.createEl("button", { cls: "dsh-title-btn", attr: { title: "Click to switch sessions" } });
             this.titleBtn.type = "button";
             this.titleText = this.titleBtn.createSpan("dsh-title-text");
             this.titleText.textContent = "—";
@@ -3447,7 +3447,7 @@ class DshNativeView extends ItemView {
         } catch (e) { return fatal("createEl titleBtn", e); }
         // 重命名图标（对齐 VSCode icon-btn mini ✎）
         try {
-            this.renameIcon = headerTop.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "重命名会话" } });
+            this.renameIcon = headerTop.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "Rename session" } });
             this.renameIcon.textContent = "✎";
             this.renameIcon.addEventListener("click", () => this.openRenameBar());
         } catch (e) { return fatal("createEl renameIcon", e); }
@@ -3457,37 +3457,37 @@ class DshNativeView extends ItemView {
         try { this.headerSpacer = headerTop.createDiv("dsh-spacer"); }
         catch (e) { return fatal("createDiv spacer", e); }
         try {
-            this.newBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "新建会话" } });
-            this.newBtn.textContent = "＋";
+            this.newBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "New session" } });
+            this.newBtn.textContent = "+";
             this.newBtn.addEventListener("click", () => this.newSession());
         } catch (e) { return fatal("createEl newBtn", e); }
         // v0.5.0 工作区管理入口（对齐 VSCode header folder 图标）
         try {
-            this.wsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "工作区管理" } });
+            this.wsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "Manage workspaces" } });
             this.wsBtn.textContent = "▤";
             this.wsBtn.addEventListener("click", () => this.openWorkspaceSheet());
         } catch (e) { /* 非致命 */ }
         // v0.6.0 子代理面板（对齐 VSCode header subs 图标）
         try {
-            this.subsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "子代理" } });
+            this.subsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "Subagents" } });
             this.subsBtn.textContent = "👥";
             this.subsBtn.addEventListener("click", () => this.openSubagentsSheet());
         } catch (e) { /* 非致命 */ }
         // v0.6.0 服务器设置（对齐 VSCode header settings 图标）
         try {
-            this.srvBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "服务器设置" } });
+            this.srvBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "Server settings" } });
             this.srvBtn.textContent = "⚙";
             this.srvBtn.addEventListener("click", () => this.openSettingsSheet());
         } catch (e) { /* 非致命 */ }
         // v0.7.0 后台任务（对齐 VSCode header jobs 图标）
         try {
-            this.jobsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "后台任务" } });
+            this.jobsBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "Background tasks" } });
             this.jobsBtn.textContent = "🧾";
             this.jobsBtn.addEventListener("click", () => this.openJobsSheet());
         } catch (e) { /* 非致命 */ }
         // v0.7.0 事件轨迹（对齐 VSCode header traj 图标）
         try {
-            this.trajBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "事件轨迹" } });
+            this.trajBtn = headerTop.createEl("button", { cls: "dsh-icon-btn", attr: { title: "Event trace" } });
             this.trajBtn.textContent = "🧭";
             this.trajBtn.addEventListener("click", () => this.openTrajSheet());
         } catch (e) { /* 非致命 */ }
@@ -3513,10 +3513,10 @@ class DshNativeView extends ItemView {
                 const copy = t.closest(".dui-copy");
                 if (copy) {
                     const txt = copy.getAttribute("data-copy") || "";
-                    const label = copy.getAttribute("data-label") || "复制";
+                    const label = copy.getAttribute("data-label") || "Copy";
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         navigator.clipboard.writeText(txt).then(() => {
-                            copy.textContent = "已复制 ✓";
+                            copy.textContent = "Copied ✓";
                             setTimeout(() => { copy.textContent = label + " 📋"; }, 1200);
                         }).catch(() => {});
                     }
@@ -3546,7 +3546,7 @@ class DshNativeView extends ItemView {
             // 模式（queue / steer）：单按钮切换，无前缀标签（对齐 VSCode composer-actions 的 chip-btn 切换）
             this.modeBtn = this.controlsBar.createEl("button", {
                 cls: "dsh-chip-btn",
-                attr: { title: "点击切换：队列（等当前轮结束）/ 引导（运行中插队）" },
+                attr: { title: "Click to switch: Queue (wait for the current turn to finish) / Steer (interject while it is running)" },
             });
             this.modeBtn.type = "button";
             const curMode = (this.plugin && this.plugin.settings && this.plugin.settings.mode) || "queue";
@@ -3556,7 +3556,7 @@ class DshNativeView extends ItemView {
             // 提供方/模型（session.models RPC 驱动）：chip-btn 下拉，当前值直接显示 provider/model，无前缀（对齐 VSCode）
             this.modelSelect = this.controlsBar.createEl("select", { cls: "dsh-chip-btn dsh-model-select" });
             const phOpt = this.modelSelect.createEl("option", { value: "" });
-            phOpt.textContent = "加载中…";
+            phOpt.textContent = "Loading...";
             this.modelSelect.disabled = true;
             this.modelSelect.addEventListener("change", () => {
                 const v = this.modelSelect.value;
@@ -3580,9 +3580,9 @@ class DshNativeView extends ItemView {
 
             // 权限（对齐 VSCode：会话级预设，经 /permission 命令立即生效；选项初值来自 settings.describe，实时值由投影更新）
             // chip-btn 下拉，无前缀（对齐 VSCode）
-            this.permSelect = this.controlsBar.createEl("select", { cls: "dsh-chip-btn dsh-perm-select", attr: { title: "权限预设（当前会话，立即生效）" } });
+            this.permSelect = this.controlsBar.createEl("select", { cls: "dsh-chip-btn dsh-perm-select", attr: { title: "Permission preset (current session, applies immediately)" } });
             const ph = this.permSelect.createEl("option", { value: "" });
-            ph.textContent = "加载中…";
+            ph.textContent = "Loading...";
             this.permSelect.disabled = true;
             this.permSelect.addEventListener("change", () => this.switchPermission());
             // 兼容旧字段 permValue（占位符，给 setSession 用）
@@ -3607,8 +3607,8 @@ class DshNativeView extends ItemView {
             this.liveBarLabel = liveBar.createSpan("dsh-livebar-label");
             this.stopBtn = liveBar.createEl("button", {
                 cls: "dsh-native-stopbtn",
-                text: "停止",
-                attr: { title: "中断当前生成 (Esc)", "aria-label": "停止" },
+                text: "Stop",
+                attr: { title: "Stop the current generation (Esc)", "aria-label": "Stop" },
             });
             this.stopBtn.type = "button";
             this.stopBtn.addEventListener("click", (e) => { e.preventDefault(); this.requestCancel(); });
@@ -3636,8 +3636,8 @@ class DshNativeView extends ItemView {
         try {
             this.refBtn = inputBar.createEl("button", {
                 cls: "dsh-native-refbtn",
-                text: "📎 引用",
-                attr: { title: "引用当前选区/笔记到输入框（可绑定 Alt+K）", "aria-label": "引用" },
+                text: "📎 Quote",
+                attr: { title: "Quote the current selection or note into the input (you can bind Alt+K)", "aria-label": "Quote" },
             });
             this.refBtn.type = "button";
             this.refBtn.addEventListener("click", (e) => { e.preventDefault(); this.attachActiveContext(); });
@@ -3646,7 +3646,7 @@ class DshNativeView extends ItemView {
         try {
             this.inputEl = inputBar.createEl("textarea", {
                 cls: "dsh-native-input",
-                placeholder: "给 DSH 发消息…（Enter 发送，Shift+Enter 换行，输入 @ 引用 vault 文件，粘贴图片作为附件）",
+                placeholder: "Message DSH... (Enter to send, Shift+Enter for a new line, type @ to quote a vault file, paste images as attachments)",
             });
             this.inputEl.addEventListener("keydown", (e) => {
                 // @ 弹窗可见时，方向键/Enter/Esc 由弹窗接管；否则 Enter 发送
@@ -3679,7 +3679,7 @@ class DshNativeView extends ItemView {
         try {
             this.sendBtn = inputBar.createEl("button", {
                 cls: "dsh-native-send",
-                attr: { title: "发送 (Enter)", "aria-label": "发送" },
+                attr: { title: "Send (Enter)", "aria-label": "Send" },
             });
             this.sendBtn.textContent = "➤"; // ▶ 发送图标
             this.sendBtn.type = "button";
@@ -3693,9 +3693,9 @@ class DshNativeView extends ItemView {
 
         // 5) 启动后台连接（boot 内部已自捕获异常并显式浮出）
         this.boot().catch((e) => {
-            console.error("[dsh-native] onOpen boot 异常:", e);
+            console.error("[dsh-native] onOpen boot error:", e);
             this.setStatus("offline");
-            this.showOverlay("初始化失败：" + (e && e.message ? e.message : String(e)), true);
+            this.showOverlay("Initialization failed: " + (e && e.message ? e.message : String(e)), true);
         });
     }
 
@@ -3712,10 +3712,10 @@ class DshNativeView extends ItemView {
         msgEl.textContent = message;
         if (withReconnect) {
             const btn = this.overlay.createEl("button", { cls: "mod-cta" });
-            btn.textContent = "重连";
+            btn.textContent = "Reconnect";
             btn.addEventListener("click", () => this.boot());
             const testBtn = this.overlay.createEl("button", { cls: "dsh-btn" });
-            testBtn.textContent = "诊断 DSH";
+            testBtn.textContent = "Diagnose DSH";
             testBtn.style.marginLeft = "8px";
             testBtn.addEventListener("click", () => this.diagnose());
         }
@@ -3729,12 +3729,12 @@ class DshNativeView extends ItemView {
     /* ---------- 启动流程 ---------- */
     async boot() {
         this.setStatus("connecting");
-        this.showOverlay("正在连接 DSH 服务…");
+        this.showOverlay("Connecting to the DSH service...");
         try {
             const online = await this.plugin.ensureServiceOnline();
             if (online.kind !== "online") {
                 this.setStatus("offline");
-                this.showOverlay("DSH 服务未启动：" + online.message, true);
+                this.showOverlay("The DSH service is not running: " + online.message, true);
                 return;
             }
             this.workspace = await this.api.ensureWorkspace(this.plugin.getVaultPath());
@@ -3749,19 +3749,19 @@ class DshNativeView extends ItemView {
             this.setStatus("online");
             this.connectWs();
         } catch (e) {
-            console.error("[dsh-native] boot 失败:", e);
+            console.error("[dsh-native] boot failed:", e);
             const msg = e && e.message ? e.message : String(e);
             this.setStatus("offline");
             const port = this.plugin.activePort || this.plugin.settings.port;
             const kindHint = (this.plugin.activeKind || "legacy") === "desktop"
-                ? "• 这次连的是**桌面版 App**（127.0.0.1:" + port + "）：用桌面图标启动它，或在插件设置里点「打开桌面版 App」\n• 插件不会替桌面版跑启动命令、也不会重启它"
-                : "• DSH 服务没在监听 127.0.0.1:" + port + "（终端跑 curl -sf http://127.0.0.1:" + port + "/ 验证）\n• 设置里的 startupCommand 路径不对（打开 DSH 设置核对，或用「一键检测并填入」）";
+                ? "• You are connected to the **desktop app** (127.0.0.1:" + port + "): launch it from its desktop icon, or click 'Open desktop app' in the plugin settings.\n• The plugin does not run the startup command for the desktop app or restart it."
+                : "• The DSH service is not listening on 127.0.0.1:" + port + " (run curl -sf http://127.0.0.1:" + port + "/ in a terminal to check)\n• The startupCommand path in settings is wrong (open the DSH settings to check it, or use 'Detect and fill')";
             this.showOverlay(
-                "初始化失败：" + msg +
-                "\n\n可能原因：\n" + kindHint + "\n• 端口被防火墙/别的程序占用\n• 不确定连哪个实例：设置 →「连接的 DSH 实例」选「自动」",
+                "Initialization failed: " + msg +
+                "\n\nPossible causes:\n" + kindHint + "\n• The port is used by a firewall or another program\n• Not sure which instance to connect to: Settings → 'DSH instance to connect' → 'Auto'",
                 true
             );
-            new Notice("DSH 面板初始化失败：" + msg);
+            new Notice("DSH panel initialization failed: " + msg);
         }
     }
 
@@ -3775,13 +3775,13 @@ class DshNativeView extends ItemView {
         const kind = this.plugin.activeKind || "legacy";
         const probed = this.plugin.instanceProbe || [];
         const discovered = this.plugin.discoveredPorts || [];
-        lines.push("• 桌面版端口自动发现：" + (discovered.length ? discovered.join(", ") + " ✅" : "未发现（App 没起，或发现被策略禁止）") +
+        lines.push("• Desktop app port auto-discovery: " + (discovered.length ? discovered.join(", ") + " ✅" : "none found (the app is not running, or discovery is blocked by policy)") +
             (lastDiscoveryNote() ? " — " + lastDiscoveryNote() : ""));
         if (probed.length) {
-            lines.push("• 候选实例探活：" + probed.map((p) => `${p.kind === "desktop" ? "桌面版" : "旧版"} ${p.port} ${p.alive ? "✅" : "❌"}`).join("　"));
+            lines.push("• Candidate instance health checks: " + probed.map((p) => `${p.kind === "desktop" ? "Desktop app" : "Legacy"} ${p.port} ${p.alive ? "✅" : "❌"}`).join(" "));
         }
-        lines.push("• 本次连接：" + (kind === "desktop" ? "桌面版 App" : "旧版 dsh web") + " 127.0.0.1:" + port +
-            " TCP: " + (pings.kind === "online" ? "✅ 通" : "❌ 不通 — " + (pings.message || "")));
+        lines.push("• Current connection: " + (kind === "desktop" ? "Desktop app" : "Legacy dsh web") + " 127.0.0.1:" + port +
+            " TCP: " + (pings.kind === "online" ? "✅ Reachable" : "❌ Unreachable — " + (pings.message || "")));
         const base = this.api.baseUrl;
         const probeUrl = base + "/";
         const rpcUrl = base + "/api/workspace.list";
@@ -3789,7 +3789,7 @@ class DshNativeView extends ItemView {
             const r = await requestUrl({ url: probeUrl, method: "GET", throw: false });
             lines.push("• GET " + probeUrl + " → HTTP " + r.status);
         } catch (e) {
-            lines.push("• GET " + probeUrl + " → 抛错：" + (e && e.message ? e.message : String(e)));
+            lines.push("• GET " + probeUrl + " → threw: " + (e && e.message ? e.message : String(e)));
         }
         try {
             const r = await requestUrl({
@@ -3801,12 +3801,12 @@ class DshNativeView extends ItemView {
             });
             lines.push("• POST " + rpcUrl + " → HTTP " + r.status + (r.status === 200 ? " ✅" : " ❌"));
         } catch (e) {
-            lines.push("• POST " + rpcUrl + " → 抛错：" + (e && e.message ? e.message : String(e)));
+            lines.push("• POST " + rpcUrl + " → threw: " + (e && e.message ? e.message : String(e)));
         }
         const next = kind === "desktop"
-            ? (pings.kind === "online" ? "连接正常。" : "下一步：用桌面图标启动「DeepSeek Harness」，或在插件设置 →「打开桌面版 App」。")
-            : (pings.kind === "online" ? "连接正常。" : "下一步：在插件设置 →「连接的 DSH 实例」选「自动（优先桌面版）」，或点「一键检测并填入」。");
-        this.showOverlay("诊断结果：\n" + lines.join("\n") + "\n\n" + next + "\n（把这段截图给我时，它会直接指出该连哪个实例。）", true);
+            ? (pings.kind === "online" ? "Connection is healthy." : "Next step: launch DeepSeek Harness from its desktop icon, or open the plugin settings → 'Open desktop app'.")
+            : (pings.kind === "online" ? "Connection is healthy." : "Next step: in the plugin settings → 'DSH instance to connect', choose 'Auto (desktop app first)', or click 'Detect and fill'.");
+        this.showOverlay("Diagnostic result:\n" + lines.join("\n") + "\n\n" + next + "\n(If you send me a screenshot of this, it will show which instance to connect to.)", true);
     }
 
     async loadSessions() {
@@ -3817,7 +3817,7 @@ class DshNativeView extends ItemView {
             this.setSession(this.sessions[0].sessionId);
         } else {
             const s = await this.api.createSession(this.workspace);
-            this.sessions = [{ sessionId: s.sessionId, title: "新会话", blank: true }];
+            this.sessions = [{ sessionId: s.sessionId, title: "New session", blank: true }];
             this.openTabs = [s.sessionId];
             this.setSession(s.sessionId);
             void this.applyModelMemory(s.sessionId);
@@ -3844,8 +3844,8 @@ class DshNativeView extends ItemView {
     _tabTitle(s) {
         const t = this._resolveTitle(s);
         if (t) return t;
-        if (s && s.sessionId) return "（未命名会话）"; // 兜底文案对齐 VSCode 会话列表
-        return "未命名";
+        if (s && s.sessionId) return "(untitled session)"; // 兜底文案对齐 VSCode 会话列表
+        return "Untitled";
     }
 
     // 把缓存的自动命名套到刚拉取的会话行上（对齐 VSCode applyCachedTitles）
@@ -3907,9 +3907,9 @@ class DshNativeView extends ItemView {
             await this.refreshSessions();
             this.toggleSessionList(false);
             this.openSessionAsTab(child.sessionId);
-            new Notice("已分叉出新会话");
+            new Notice("New session forked");
         } catch (e) {
-            new Notice("分叉失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Fork failed: " + (e && e.message ? e.message : String(e)));
         }
     }
 
@@ -3921,10 +3921,10 @@ class DshNativeView extends ItemView {
             await this.refreshSessions();
             this.toggleSessionList(false);
             this.openSessionAsTab(child.sessionId);
-            new Notice(`已从第 ${atSeq} 号事件处分叉出新会话`);
+            new Notice(`Forked a new session from event ${atSeq}`);
         } catch (e) {
             const msg = e && e.message ? e.message : String(e);
-            new Notice(/fork-unavailable/.test(msg) ? "该会话还没有已完成的轮次，无法分叉" : "分叉失败：" + msg);
+            new Notice(/fork-unavailable/.test(msg) ? "This session has no completed turns yet, so it cannot be forked" : "Fork failed: " + msg);
         }
     }
 
@@ -3933,7 +3933,7 @@ class DshNativeView extends ItemView {
         try {
             await this.api.archiveSession(id);
         } catch (e) {
-            new Notice("归档失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Archive failed: " + (e && e.message ? e.message : String(e)));
             return;
         }
         this.openTabs = (this.openTabs || []).filter((x) => x !== id);
@@ -3944,7 +3944,7 @@ class DshNativeView extends ItemView {
             } else {
                 try {
                     const s = await this.api.createSession(this.workspace);
-                    this.sessions = [{ sessionId: s.sessionId, title: "新会话", blank: true }];
+                    this.sessions = [{ sessionId: s.sessionId, title: "New session", blank: true }];
                     this.openTabs = [s.sessionId];
                     this.setSession(s.sessionId);
                     void this.applyModelMemory(s.sessionId);
@@ -3952,7 +3952,7 @@ class DshNativeView extends ItemView {
             }
         }
         await this.refreshSessions();
-        new Notice("已归档会话（可在 DSH 网页版找回）");
+        new Notice("Session archived (you can find it again in DSH web)");
     }
 
     // 轻量刷新：重拉列表但不打断当前会话（分叉/归档/外部变更后用）
@@ -3978,7 +3978,7 @@ class DshNativeView extends ItemView {
         const sheet = overlay.createDiv("dsh-sheet");
         const head = sheet.createDiv("dsh-sheet-head");
         head.createSpan("dsh-sheet-title").textContent = title;
-        const close = head.createEl("button", { cls: "dsh-icon-btn dsh-sheet-close", text: "×", attr: { title: "关闭 (Esc)" } });
+        const close = head.createEl("button", { cls: "dsh-icon-btn dsh-sheet-close", text: "×", attr: { title: "Close (Esc)" } });
         close.addEventListener("click", () => this.closeSheet());
         overlay.addEventListener("mousedown", (e) => { if (e.target === overlay) this.closeSheet(); });
         const body = sheet.createDiv("dsh-sheet-body");
@@ -3998,14 +3998,14 @@ class DshNativeView extends ItemView {
 
     // v0.7.0 后台任务面板（对齐 VSCode jobs drawer：session/jobs 台账帧，实时时长）
     openJobsSheet() {
-        this.openSheet("后台任务", (body) => this._renderJobsBody(body), "jobs");
+        this.openSheet("Background tasks", (body) => this._renderJobsBody(body), "jobs");
     }
     _renderJobsBody(body) {
         body.empty();
         const jobs = this._jobs || [];
         if (!jobs.length) {
             body.createDiv("dsh-sheet-hint").textContent =
-                "当前会话没有后台任务。agent 启动的 bash/pwsh/子代理等任务会出现在这里；需要终止时可让 agent 执行 job_kill。";
+                "This session has no background tasks. bash/pwsh/subagent tasks started by the agent appear here; to stop one, ask the agent to run job_kill.";
             return;
         }
         const render = () => {
@@ -4015,7 +4015,7 @@ class DshNativeView extends ItemView {
                 const head = row.createDiv("dsh-job-head");
                 const dot = head.createSpan("dsh-dot" + (j.status === "running" ? " dsh-dot-running" : " dsh-dot-idle"));
                 const label = head.createSpan("dsh-job-label");
-                label.textContent = j.label || j.kind || j.id || "（任务）";
+                label.textContent = j.label || j.kind || j.id || "(task)";
                 label.title = [j.kind, j.detail].filter(Boolean).join(" · ");
                 const dur = head.createSpan("dsh-job-dur");
                 if (j.startedAt && j.finishedAt) {
@@ -4039,12 +4039,12 @@ class DshNativeView extends ItemView {
 
     // v0.7.0 事件轨迹面板（对齐 VSCode traj drawer：原始事件台账 + 类型筛选）
     openTrajSheet() {
-        this.openSheet("事件轨迹", (body) => this._renderTrajBody(body), "traj");
+        this.openSheet("Event trace", (body) => this._renderTrajBody(body), "traj");
     }
     async _renderTrajBody(body) {
         body.empty();
-        if (!this.sessionId) { body.createDiv("dsh-sheet-empty").textContent = "（先选择一个会话）"; return; }
-        const search = body.createEl("input", { cls: "dsh-sheet-search", attr: { type: "text", placeholder: "筛选事件类型（如 tool/call）…" } });
+        if (!this.sessionId) { body.createDiv("dsh-sheet-empty").textContent = "(select a session first)"; return; }
+        const search = body.createEl("input", { cls: "dsh-sheet-search", attr: { type: "text", placeholder: "Filter event types (e.g. tool/call)..." } });
         const list = body.createDiv("dsh-traj-list");
         let evs = [];
         try {
@@ -4056,7 +4056,7 @@ class DshNativeView extends ItemView {
             const needle = (q || "").trim().toLowerCase();
             const rows = evs.filter((e) => !needle || String(e.type || "").toLowerCase().includes(needle));
             const head = list.createDiv("dsh-sheet-hint");
-            head.textContent = `共 ${evs.length} 条事件（最近 400 条内），命中 ${rows.length} 条`;
+            head.textContent = `Total ${evs.length} events (within the latest 400); ${rows.length} matched`;
             for (let i = rows.length - 1; i >= 0; i--) {
                 const e = rows[i];
                 const row = list.createDiv("dsh-traj-row");
@@ -4078,32 +4078,32 @@ class DshNativeView extends ItemView {
 
     // v0.5.0 会话面板（对齐 VSCode sessions drawer：搜索 + 行操作）
     openSessionsSheet() {
-        this.openSheet("会话列表", (body) => this._renderSessionsBody(body), "sessions");
+        this.openSheet("Session list", (body) => this._renderSessionsBody(body), "sessions");
         void this.enrichSessionsInBackground();
     }
     _renderSessionsBody(body) {
         body.empty();
-        const search = body.createEl("input", { cls: "dsh-sheet-search", attr: { type: "text", placeholder: "搜索会话…" } });
+        const search = body.createEl("input", { cls: "dsh-sheet-search", attr: { type: "text", placeholder: "Search sessions..." } });
         const list = body.createDiv("dsh-sheet-sessions");
         const render = (q) => {
             list.empty();
             const needle = (q || "").trim().toLowerCase();
             const rows = this.sessions.filter((s) => !needle || (this._tabTitle(s) || "").toLowerCase().includes(needle));
-            if (!rows.length) { list.createDiv("dsh-sheet-empty").textContent = "（暂无会话）"; return; }
+            if (!rows.length) { list.createDiv("dsh-sheet-empty").textContent = "(No sessions yet)"; return; }
             for (const s of rows) {
                 const id = s.sessionId;
                 const row = list.createDiv("dsh-session-row" + (id === this.sessionId ? " is-current" : ""));
                 const dot = row.createSpan("dsh-dot" + (s.running ? " dsh-dot-running" : " dsh-dot-idle"));
                 const title = row.createSpan("dsh-session-title");
                 title.textContent = this._tabTitle(s);
-                if (this._unread && this._unread.has(id)) row.createSpan("dsh-unread-dot").setAttribute("title", "有新消息");
-                const ren = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "重命名" } });
+                if (this._unread && this._unread.has(id)) row.createSpan("dsh-unread-dot").setAttribute("title", "New messages");
+                const ren = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "Rename" } });
                 ren.textContent = "✎";
                 ren.addEventListener("click", (e) => { e.stopPropagation(); this.openRenameBar(id); });
-                const forkBtn = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "分叉会话" } });
+                const forkBtn = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "Fork session" } });
                 forkBtn.textContent = "⑂";
                 forkBtn.addEventListener("click", (e) => { e.stopPropagation(); this.forkSessionRow(id); });
-                const arc = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "归档（从列表隐藏，可在 DSH 网页版找回）" } });
+                const arc = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", attr: { title: "Archive (hide from list; can be recovered in DSH web)" } });
                 arc.textContent = "🗄";
                 arc.addEventListener("click", (e) => { e.stopPropagation(); this.archiveSessionRow(id); });
                 row.addEventListener("click", () => { this.closeSheet(); this.openSessionAsTab(id); });
@@ -4115,15 +4115,15 @@ class DshNativeView extends ItemView {
 
     // v0.5.0 工作区面板（对齐 VSCode workspace drawer：真分组管理）
     async openWorkspaceSheet() {
-        this.openSheet("工作区", (body) => this._renderWorkspaceBody(body), "workspace");
+        this.openSheet("Workspaces", (body) => this._renderWorkspaceBody(body), "workspace");
     }
     async _renderWorkspaceBody(body) {
         body.empty();
-        body.createDiv("dsh-sheet-hint").textContent = "工作区=会话分组（按项目目录）。此处重命名/排序/删除分组，或把当前会话移入其他分组。";
+        body.createDiv("dsh-sheet-hint").textContent = "Workspaces are session groups organized by project directory. Rename, reorder, or delete groups here, or move the current session into another group.";
         let wl;
         try { wl = await this.api.listWorkspaces(); }
         catch (e) {
-            body.createDiv("dsh-sheet-empty").textContent = "读取失败：" + (e && e.message ? e.message : String(e));
+            body.createDiv("dsh-sheet-empty").textContent = "Read failed: " + (e && e.message ? e.message : String(e));
             return;
         }
         const items = wl.items || [];
@@ -4138,16 +4138,16 @@ class DshNativeView extends ItemView {
             this._renderWorkspaceBody(body);
         };
         const guard = (label, p) => p.then(
-            () => new Notice(label + "完成"),
-            (e) => new Notice(label + "失败：" + (e && e.message ? e.message : String(e))),
+            () => new Notice(label + " succeeded"),
+            (e) => new Notice(label + " failed: " + (e && e.message ? e.message : String(e))),
         ).then(reload);
         // 新建行
         const newRow = body.createDiv("dsh-ws-new-row");
-        const inp = newRow.createEl("input", { cls: "dsh-sheet-input", attr: { type: "text", placeholder: "新分组目录路径，如 D:\\project" } });
-        const add = newRow.createEl("button", { cls: "mod-cta", text: "添加" });
+        const inp = newRow.createEl("input", { cls: "dsh-sheet-input", attr: { type: "text", placeholder: "New group directory path, e.g. D:\\project" } });
+        const add = newRow.createEl("button", { cls: "mod-cta", text: "Add" });
         add.addEventListener("click", () => {
             const v = inp.value.trim();
-            if (v) guard("工作区添加", this.api.workspaceCreate(v));
+            if (v) guard("Workspace add", this.api.workspaceCreate(v));
         });
         inp.addEventListener("keydown", (e) => { if (e.key === "Enter") add.click(); });
         // 工作区行
@@ -4156,30 +4156,30 @@ class DshNativeView extends ItemView {
             const row = body.createDiv("dsh-ws-row" + (ws.workspaceId === curWs ? " is-current" : ""));
             const head = row.createDiv("dsh-ws-row-head");
             const name = head.createSpan("dsh-ws-name");
-            name.textContent = (ws.title || (ws.path || "").split(/[\\/]/).filter(Boolean).pop() || "（未命名）") + (ws.workspaceId === curWs ? " ·当前" : "");
+            name.textContent = (ws.title || (ws.path || "").split(/[\\/]/).filter(Boolean).pop() || "(Untitled)") + (ws.workspaceId === curWs ? " · current" : "");
             name.title = ws.path || "";
             const cnt = head.createSpan("dsh-ws-count");
-            cnt.textContent = ((ws.sessionIds || []).length) + " 会话";
-            const up = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "↑", attr: { title: "上移" } });
-            up.addEventListener("click", () => { if (i > 0) guard("工作区移动", this.api.workspaceMove(ws.workspaceId, items[i - 1].workspaceId)); });
-            const down = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "↓", attr: { title: "下移" } });
-            down.addEventListener("click", () => { if (i < items.length - 1) guard("工作区移动", this.api.workspaceMove(items[i + 1].workspaceId, ws.workspaceId)); });
-            const ren = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "✎", attr: { title: "重命名" } });
+            cnt.textContent = ((ws.sessionIds || []).length) + " sessions";
+            const up = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "↑", attr: { title: "Move up" } });
+            up.addEventListener("click", () => { if (i > 0) guard("Workspace move", this.api.workspaceMove(ws.workspaceId, items[i - 1].workspaceId)); });
+            const down = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "↓", attr: { title: "Move down" } });
+            down.addEventListener("click", () => { if (i < items.length - 1) guard("Workspace move", this.api.workspaceMove(items[i + 1].workspaceId, ws.workspaceId)); });
+            const ren = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "✎", attr: { title: "Rename" } });
             ren.addEventListener("click", async () => {
-                const v = await this._promptModal("重命名工作区", ws.title || "");
-                if (v != null && v.trim()) guard("工作区重命名", this.api.workspaceRename(ws.workspaceId, v.trim()));
+                const v = await this._promptModal("Rename workspace", ws.title || "");
+                if (v != null && v.trim()) guard("Workspace rename", this.api.workspaceRename(ws.workspaceId, v.trim()));
             });
-            const del = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "🗑", attr: { title: "删除分组（会话不会被删）" } });
+            const del = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "🗑", attr: { title: "Delete group (sessions are kept)" } });
             del.addEventListener("click", () => {
-                if (!confirm("删除工作区分组「" + (ws.title || ws.path) + "」？分组内会话不会被删除。")) return;
-                guard("工作区删除", this.api.workspaceDelete(ws.workspaceId));
+                if (!confirm("Delete workspace group \"" + (ws.title || ws.path) + "\"? Sessions in this group will not be deleted.")) return;
+                guard("Workspace delete", this.api.workspaceDelete(ws.workspaceId));
             });
             if (ws.workspaceId !== curWs && this.sessionId) {
-                const mv = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "⇤", attr: { title: "把当前会话移入此分组" } });
-                mv.addEventListener("click", () => guard("会话移组", this.api.workspaceMoveSession(this.sessionId, ws.workspaceId)));
+                const mv = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "⇤", attr: { title: "Move current session into this group" } });
+                mv.addEventListener("click", () => guard("Session move", this.api.workspaceMoveSession(this.sessionId, ws.workspaceId)));
             }
         }
-        if (!items.length) body.createDiv("dsh-sheet-empty").textContent = "（暂无工作区）";
+        if (!items.length) body.createDiv("dsh-sheet-empty").textContent = "(No workspaces yet)";
     }
 
     // v0.5.0 通用单行输入弹窗（工作区重命名等）
@@ -4190,9 +4190,9 @@ class DshNativeView extends ItemView {
             const inp = modal.contentEl.createEl("input", { cls: "dsh-sheet-input", attr: { type: "text" } });
             inp.value = initial || "";
             const row = modal.contentEl.createDiv("dsh-modal-row");
-            const ok = row.createEl("button", { cls: "mod-cta", text: "保存" });
+            const ok = row.createEl("button", { cls: "mod-cta", text: "Save" });
             ok.addEventListener("click", () => { modal.close(); resolve(inp.value); });
-            const cancel = row.createEl("button", { text: "取消" });
+            const cancel = row.createEl("button", { text: "Cancel" });
             cancel.addEventListener("click", () => { modal.close(); resolve(null); });
             inp.addEventListener("keydown", (e) => {
                 if (e.key === "Enter") { modal.close(); resolve(inp.value); }
@@ -4205,21 +4205,21 @@ class DshNativeView extends ItemView {
 
     // v0.6.0 子代理面板（对齐 VSCode subs drawer：目录 + 回放 + 追问 + 打断）
     async openSubagentsSheet() {
-        this.openSheet("子代理", (body) => this._renderSubagentsBody(body), "subs");
+        this.openSheet("Subagents", (body) => this._renderSubagentsBody(body), "subs");
     }
     async _renderSubagentsBody(body) {
         body.empty();
-        if (!this.sessionId) { body.createDiv("dsh-sheet-empty").textContent = "（先选择一个会话）"; return; }
+        if (!this.sessionId) { body.createDiv("dsh-sheet-empty").textContent = "(select a session first)"; return; }
         let subs;
         try { subs = await this.api.listSubagents(this.sessionId); }
-        catch (e) { body.createDiv("dsh-sheet-empty").textContent = "读取失败：" + (e && e.message ? e.message : String(e)); return; }
-        if (!subs.length) { body.createDiv("dsh-sheet-empty").textContent = "（当前会话还没有子代理）"; return; }
+        catch (e) { body.createDiv("dsh-sheet-empty").textContent = "Read failed: " + (e && e.message ? e.message : String(e)); return; }
+        if (!subs.length) { body.createDiv("dsh-sheet-empty").textContent = "(This session has no subagents yet)"; return; }
         for (const sa of subs) {
             const row = body.createDiv("dsh-sub-row");
             row.createSpan("dsh-dot" + (sa.running ? " dsh-dot-running" : " dsh-dot-idle"));
             const t = row.createSpan("dsh-sub-title");
             t.textContent = sa.title;
-            const view = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "›", attr: { title: "查看对话" } });
+            const view = row.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini", text: "›", attr: { title: "View conversation" } });
             view.addEventListener("click", () => this._renderSubagentTranscript(body, sa));
             row.addEventListener("click", () => this._renderSubagentTranscript(body, sa));
         }
@@ -4227,17 +4227,17 @@ class DshNativeView extends ItemView {
     async _renderSubagentTranscript(body, sa) {
         body.empty();
         const back = body.createDiv("dsh-sub-back");
-        back.textContent = "‹ 返回目录";
+        back.textContent = "‹ Back to list";
         back.addEventListener("click", () => this._renderSubagentsBody(body));
         const head = body.createDiv("dsh-sub-head");
         head.createSpan("dsh-dot" + (sa.running ? " dsh-dot-running" : " dsh-dot-idle"));
         head.createSpan("dsh-sub-title").textContent = sa.title;
         if (sa.running) {
-            const stop = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini dsh-sub-stop", text: "■", attr: { title: "打断子代理" } });
+            const stop = head.createEl("button", { cls: "dsh-icon-btn dsh-icon-mini dsh-sub-stop", text: "■", attr: { title: "Interrupt subagent" } });
             stop.addEventListener("click", () => {
                 this.api.subagentInterrupt(sa.sessionId).then(
-                    () => new Notice("已请求打断子代理"),
-                    (e) => new Notice("打断失败：" + (e && e.message ? e.message : String(e))),
+                    () => new Notice("Requested interruption of the subagent"),
+                    (e) => new Notice("Interrupt failed: " + (e && e.message ? e.message : String(e))),
                 ).then(() => this._renderSubagentTranscript(body, sa));
             });
         }
@@ -4246,7 +4246,7 @@ class DshNativeView extends ItemView {
         try {
             const h = await this.api.getHistory(sa.sessionId, null, 100);
             events = (h.events || []).map((r) => r.event || r);
-        } catch (e) { list.createDiv("dsh-sheet-empty").textContent = "对话读取失败"; return; }
+        } catch (e) { list.createDiv("dsh-sheet-empty").textContent = "Failed to read conversation"; return; }
         const fold = new DshFold();
         fold.pushMany(events);
         for (const it of fold.items) {
@@ -4260,18 +4260,18 @@ class DshNativeView extends ItemView {
                 this.renderFoldSegments(content, it);
             }
         }
-        if (!fold.items.length) list.createDiv("dsh-sheet-empty").textContent = "（无对话内容）";
+        if (!fold.items.length) list.createDiv("dsh-sheet-empty").textContent = "(No conversation content)";
         // 追问输入
         const bar = body.createDiv("dsh-sub-ask");
-        const inp = bar.createEl("input", { cls: "dsh-sheet-input", attr: { type: "text", placeholder: "向子代理追加指令…" } });
-        const send = bar.createEl("button", { cls: "mod-cta", text: "发送" });
+        const inp = bar.createEl("input", { cls: "dsh-sheet-input", attr: { type: "text", placeholder: "Send follow-up instructions to the subagent..." } });
+        const send = bar.createEl("button", { cls: "mod-cta", text: "Send" });
         const ask = () => {
             const v = inp.value.trim();
             if (!v) return;
             send.disabled = true;
             this.api.subagentPrompt(sa.sessionId, v).then(
-                () => { new Notice("已发送给子代理"); setTimeout(() => this._renderSubagentTranscript(body, sa), 800); },
-                (e) => { send.disabled = false; new Notice("追问失败：" + (e && e.message ? e.message : String(e))); },
+                () => { new Notice("Sent to subagent"); setTimeout(() => this._renderSubagentTranscript(body, sa), 800); },
+                (e) => { send.disabled = false; new Notice("Follow-up failed: " + (e && e.message ? e.message : String(e))); },
             );
         };
         send.addEventListener("click", ask);
@@ -4280,16 +4280,16 @@ class DshNativeView extends ItemView {
 
     // v0.6.0 服务器设置表单（对齐 VSCode SettingsSheet：describe schema 驱动，按命名空间保存）
     async openSettingsSheet() {
-        this.openSheet("服务器设置", (body) => this._renderSettingsBody(body), "settings");
+        this.openSheet("Server settings", (body) => this._renderSettingsBody(body), "settings");
     }
     async _renderSettingsBody(body) {
         body.empty();
         let data;
         try { data = await this.api.describeSettings(); }
-        catch (e) { body.createDiv("dsh-sheet-empty").textContent = "读取失败：" + (e && e.message ? e.message : String(e)); return; }
+        catch (e) { body.createDiv("dsh-sheet-empty").textContent = "Read failed: " + (e && e.message ? e.message : String(e)); return; }
         const namespaces = (data && data.namespaces) || [];
-        if (!namespaces.length) { body.createDiv("dsh-sheet-empty").textContent = "（该服务器未开放设置描述）"; return; }
-        if (data.writable === false) body.createDiv("dsh-sheet-hint").textContent = "⚠️ 服务器标记为只读，保存会被拒绝。";
+        if (!namespaces.length) { body.createDiv("dsh-sheet-empty").textContent = "(This server does not expose settings descriptions)"; return; }
+        if (data.writable === false) body.createDiv("dsh-sheet-hint").textContent = "⚠️ The server marks settings as read-only; saving will be rejected.";
         for (const ns of namespaces) {
             // alpha.5 真实形状：字段表在 schema.refs[schema.uid].dict，当前值在 value/user，密钥标记在 secrets
             const refs = (ns.schema && ns.schema.refs) || {};
@@ -4301,16 +4301,16 @@ class DshNativeView extends ItemView {
             if (!fields.length) continue;
             const secrets = new Set(ns.secrets || []);
             const det = body.createEl("details", { cls: "dsh-settings-ns" });
-            det.createEl("summary").textContent = ns.ns || "（命名空间）";
+            det.createEl("summary").textContent = ns.ns || "(namespace)";
             const holder = det.createDiv("dsh-settings-fields");
             const edits = {};
             const dirty = () => Object.keys(edits).length > 0;
-            const saveBtn = holder.createEl("button", { cls: "mod-cta dsh-settings-save", text: "保存", attr: { disabled: "true" } });
+            const saveBtn = holder.createEl("button", { cls: "mod-cta dsh-settings-save", text: "Save", attr: { disabled: "true" } });
             saveBtn.addEventListener("click", () => {
                 if (!dirty()) return;
                 this.api.saveSetting(ns.ns, { ...edits }, ns.revision).then(
-                    () => { new Notice("已保存：" + ns.ns); this._renderSettingsBody(body); },
-                    (e) => new Notice("保存失败：" + (e && e.message ? e.message : String(e))),
+                    () => { new Notice("Saved: " + ns.ns); this._renderSettingsBody(body); },
+                    (e) => new Notice("Save failed: " + (e && e.message ? e.message : String(e))),
                 );
             });
             for (const { field, ref } of fields) {
@@ -4359,14 +4359,14 @@ class DshNativeView extends ItemView {
             }
             // 库外：系统默认程序
             if (this.app.openWithDefaultApp) { this.app.openWithDefaultApp(path); return; }
-            navigator.clipboard.writeText(path).then(() => new Notice("路径已复制：" + path));
+            navigator.clipboard.writeText(path).then(() => new Notice("Path copied: " + path));
         } catch (e) {
-            new Notice("打开失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Open failed: " + (e && e.message ? e.message : String(e)));
         }
     }
     renderProducedCard(bubble, files) {
         const card = bubble.createDiv("dsh-files-card");
-        card.createDiv("dsh-files-card-head").textContent = `📦 本轮产出（${files.length}）`;
+        card.createDiv("dsh-files-card-head").textContent = `📦 Outputs from this turn (${files.length})`;
         const rows = card.createDiv("dsh-files-card-rows");
         for (const f of files) {
             const isDir = /[\\/]$/.test(f);
@@ -4393,9 +4393,9 @@ class DshNativeView extends ItemView {
     updateTitleBtn() {
         if (!this.titleText) return;
         const s = this.sessions.find((x) => x.sessionId === this.sessionId);
-        if (!s) { this.titleText.textContent = this.sessionId ? "新会话" : "—"; return; }
+        if (!s) { this.titleText.textContent = this.sessionId ? "New session" : "—"; return; }
         const t = this._resolveTitle(s);
-        this.titleText.textContent = t || (s.blank ? "新会话" : "（未命名会话）"); // 对齐 VSCode 标题按钮兜底
+        this.titleText.textContent = t || (s.blank ? "New session" : "(untitled session)"); // 对齐 VSCode 标题按钮兜底
     }
 
     // 重命名会话（对齐 VSCode .rename-bar：标题按钮 ✎ / 双击标题 打开输入框，Enter 保存）
@@ -4410,10 +4410,10 @@ class DshNativeView extends ItemView {
         this._renameBar = bar;
         const cur = this._tabTitle(s);
         const input = bar.createEl("input", { cls: "dsh-rename-input", type: "text" });
-        input.placeholder = "会话标题…";
-        input.value = (cur === "新会话" || cur === "未命名" || cur === "—") ? "" : cur;
-        const save = bar.createEl("button", { cls: "dsh-btn mod-cta", text: "保存" });
-        const cancel = bar.createEl("button", { cls: "dsh-btn", text: "取消" });
+        input.placeholder = "Session title...";
+        input.value = (cur === "New session" || cur === "Untitled" || cur === "—") ? "" : cur;
+        const save = bar.createEl("button", { cls: "dsh-btn mod-cta", text: "Save" });
+        const cancel = bar.createEl("button", { cls: "dsh-btn", text: "Cancel" });
         const commit = async () => {
             const v = input.value.trim();
             if (v && v !== cur) {
@@ -4426,11 +4426,11 @@ class DshNativeView extends ItemView {
                         this.plugin.settings.manualTitles[sid] = v;
                         this.plugin.saveSettings();
                     }
-                    new Notice("已重命名会话");
+                    new Notice("Session renamed");
                     this.updateTitleBtn();
                     this.renderSessionList();
                 } catch (e) {
-                    new Notice("重命名失败：" + (e && e.message ? e.message : String(e)));
+                    new Notice("Rename failed: " + (e && e.message ? e.message : String(e)));
                 }
             }
             this.closeRenameBar();
@@ -4497,12 +4497,12 @@ class DshNativeView extends ItemView {
 
     openHistory() {
         try { new HistoryModal(this.app, this).open(); }
-        catch (e) { new Notice("打开历史会话失败：" + (e && e.message ? e.message : String(e))); }
+        catch (e) { new Notice("Failed to open historical session: " + (e && e.message ? e.message : String(e))); }
     }
 
     async newSession() {
         const s = await this.api.createSession(this.workspace);
-        this.sessions.unshift({ sessionId: s.sessionId, title: "新会话", blank: true });
+        this.sessions.unshift({ sessionId: s.sessionId, title: "New session", blank: true });
         this.openSessionAsTab(s.sessionId);
         this.updateTitleBtn();
         void this.applyModelMemory(s.sessionId);
@@ -4532,7 +4532,7 @@ class DshNativeView extends ItemView {
     _applyModeUi(mode) {
         if (!this.modeBtn) return;
         const isQueue = mode !== "steer";
-        this.modeBtn.textContent = isQueue ? "排队" : "引导"; // 文案与已装 VSCode 0.5.1 完全一致（排队/引导）
+        this.modeBtn.textContent = isQueue ? "Queue" : "Steer"; // 文案与已装 VSCode 0.5.1 完全一致（排队/引导）
         this.modeBtn.classList.toggle("is-on", !isQueue); // steer = 激活态（对齐 VSCode）
         this.modeBtn.setAttribute("aria-pressed", (!isQueue).toString());
         // 引导（steer）模式：输入框青色边，作为「计划待确认」的可视化信号（对齐 Claudian）
@@ -4553,22 +4553,22 @@ class DshNativeView extends ItemView {
         const list = (this._presets && Array.isArray(this._presets.presets)) ? this._presets.presets : [];
         if (list.length === 0) return; // 无目录则整个部件不出现（同 VSCode）
         const s = this.sessions.find((x) => x.sessionId === this.sessionId);
-        const active = (s && s.agentPreset) || (list.find((p) => p.isDefault) || {}).id || "标准";
+        const active = (s && s.agentPreset) || (list.find((p) => p.isDefault) || {}).id || "Standard";
         const activeLabel = ((list.find((p) => p.id === active) || {}).name) || active;
         // DSH 在首轮后锁定组装（agent-preset-locked）：非空白会话只展示 🔒 徽标
         if (!s || !s.blank) {
             const chip = this.presetSlot.createSpan("dsh-chip-btn is-locked");
             chip.textContent = "🔒 " + activeLabel;
-            chip.setAttribute("title", "会话已发过消息，模式已固定");
+            chip.setAttribute("title", "This session has already sent messages; its mode is fixed");
             return;
         }
         const sel = this.presetSlot.createEl("select", { cls: "dsh-chip-btn dsh-preset-select" });
-        sel.setAttribute("title", "Agent 模式（发消息前可切换，发出后固定）");
+        sel.setAttribute("title", "Agent mode (can be changed before sending; fixed afterward)");
         for (const p of list) {
             const o = sel.createEl("option", { value: p.id });
             o.textContent = (p.name || p.id)
-                + (p.isDefault ? "（默认）" : "")
-                + (p.broken ? "（不可用：" + String(p.broken).slice(0, 30) + "）" : "");
+                + (p.isDefault ? "(default)" : "")
+                + (p.broken ? "(unavailable: " + String(p.broken).slice(0, 30) + ")" : "");
             if (p.broken) o.disabled = true;
             if (p.id === active) o.selected = true;
         }
@@ -4584,12 +4584,12 @@ class DshNativeView extends ItemView {
             await this.api.selectAgentPreset(this.sessionId, presetId);
             const s = this.sessions.find((x) => x.sessionId === this.sessionId);
             if (s) s.agentPreset = presetId;
-            new Notice("已切换 Agent 模式：" + presetId);
+            new Notice("Agent mode switched: " + presetId);
             this.loadModels(); // 模型目录可能随 preset 变化
         } catch (e) {
             const msg = e && e.message ? e.message : String(e);
-            if (msg.includes("agent-preset-locked")) new Notice("会话已发过消息，模式已固定，不能切换（新建会话可选）");
-            else new Notice("切换模式失败：" + msg);
+            if (msg.includes("agent-preset-locked")) new Notice("This session has already sent messages, so its mode is fixed and cannot be changed (create a new session to change it)");
+            else new Notice("Failed to switch mode: " + msg);
         }
         this.renderPresetPicker();
     }
@@ -4615,7 +4615,7 @@ class DshNativeView extends ItemView {
                 if (models.length === 0) continue;
                 // 用 <optgroup> 把不同 provider 分组显示（对齐 VSCode DSH 弹层体验）
                 const og = this.modelSelect.createEl("optgroup");
-                og.label = g.name || g.id || g.provider || "未知分组";
+                og.label = g.name || g.id || g.provider || "Unknown group";
                 for (const m of models) {
                     // 优先从 m.id 解析 provider（DSH 用 "provider/model" 格式），其次 m.provider
                     let provider = m.provider || "";
@@ -4670,8 +4670,8 @@ class DshNativeView extends ItemView {
                 // 真没目录时给个提示，仍展示 current 让用户至少看到当前值
                 const o = this.modelSelect.createEl("option", { value: "" });
                 o.textContent = current
-                    ? ((current.provider || "") + "/" + (current.model || "") + "（无目录）")
-                    : "未发现模型目录";
+                    ? ((current.provider || "") + "/" + (current.model || "") + " (no directory)")
+                    : "No model catalog found";
                 this.modelSelect.disabled = true;
             } else {
                 this.modelSelect.disabled = false;
@@ -4696,7 +4696,7 @@ class DshNativeView extends ItemView {
         } catch (_e) {
             this.modelSelect.empty();
             const o = this.modelSelect.createEl("option", { value: "" });
-            o.textContent = "模型加载失败";
+            o.textContent = "Failed to load models";
             this.modelSelect.disabled = true;
             if (this.effortSelect) this.effortSelect.style.display = "none";
         }
@@ -4717,26 +4717,26 @@ class DshNativeView extends ItemView {
         if (!current || efforts.length === 0) { this.effortSelect.style.display = "none"; return; }
         if (!current.reasoningEffort) {
             const ph = this.effortSelect.createEl("option", { value: "" });
-            ph.textContent = "思考强度…";
+            ph.textContent = "Reasoning effort...";
         }
         for (const ef of efforts) {
             const o = this.effortSelect.createEl("option", { value: ef.id });
             o.textContent = ef.name || ef.id;
             if (current.reasoningEffort && ef.id === current.reasoningEffort) o.selected = true;
         }
-        this.effortSelect.title = "思考强度";
+        this.effortSelect.title = "Reasoning effort";
         this.effortSelect.disabled = false;
         this.effortSelect.style.display = "";
     }
     async switchModel(provider, model, effort) {
         // v0.7.3（对齐 VSCode v0.18.3）：没有会话时静默 return 会让用户以为「切换没生效」
-        if (!this.sessionId) { new Notice("请先选择或新建一个会话，再切换模型"); return; }
+        if (!this.sessionId) { new Notice("Select or create a session before switching models"); return; }
         try {
             const rpcResult = await this.api.selectModel(this.sessionId, provider, model, effort);
             // 宿主会归一化选择（如大小写/别名），显示与记忆都用**回执值**，避免显示与实际请求漂移
             const applied = modelEchoOf(rpcResult, { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }) || { provider, model };
             this._setSessionModel(this.sessionId, applied);
-            new Notice("已切换模型：" + applied.provider + "/" + applied.model);
+            new Notice("Model switched: " + applied.provider + "/" + applied.model);
             // v0.5.2 对齐：手动切模型 → 记入本工作区记忆（新会话只继承本项目的，不吃宿主全局最近值）
             const wsId = this.workspace && this.workspace.workspaceId;
             if (wsId && this.plugin.settings.modelMemory) {
@@ -4746,7 +4746,7 @@ class DshNativeView extends ItemView {
             // 重拉目录：不同模型的 reasoning.efforts 不同，思考强度下拉要跟随
             await this.loadModels();
         } catch (e) {
-            new Notice("切换模型失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Failed to switch model: " + (e && e.message ? e.message : String(e)));
             // 失败后回滚下拉（重拉）
             await this.loadModels();
         }
@@ -4767,13 +4767,13 @@ class DshNativeView extends ItemView {
             if (presets.length === 0) {
                 // 没枚举到选项：只展示（已知值优先），不可切换
                 const opt = this.permSelect.createEl("option", { value: cur || "" });
-                opt.textContent = cur || "未配置";
+                opt.textContent = cur || "Not configured";
                 this.permSelect.disabled = true;
             } else {
                 if (!cur) {
                     // 本会话的值还没到（投影/快照都没给）：明确说"未知"，不拿默认冒充
                     const ph = this.permSelect.createEl("option", { value: "" });
-                    ph.textContent = "（本会话预设未知）";
+                    ph.textContent = "(permission preset for this session is unknown)";
                     ph.selected = true;
                 }
                 for (const p of presets) {
@@ -4792,7 +4792,7 @@ class DshNativeView extends ItemView {
         } catch (_e) {
             this.permSelect.empty();
             const opt = this.permSelect.createEl("option", { value: "" });
-            opt.textContent = "加载失败";
+            opt.textContent = "Failed to load";
             this.permSelect.disabled = true;
         }
     }
@@ -4819,15 +4819,15 @@ class DshNativeView extends ItemView {
             // 对齐 VSCode：会话级权限经 /permission 命令立即生效（settings.defaultPreset 只影响未来会话，
             // 旧实现写全局值却显示会话值，语义是拧的）
             const r = await this.api.executeCommand(this.sessionId, "/permission " + target);
-            if (!r) { new Notice("当前主机没有 /permission 命令"); return; }
+            if (!r) { new Notice("This host has no /permission command"); return; }
             if (r.result && r.result.kind === "error") {
-                new Notice("权限切换被拒绝：" + (r.result.text || ""));
+                new Notice("Permission change rejected: " + (r.result.text || ""));
                 return;
             }
-            new Notice("已切换权限预设（当前会话）：" + target);
+            new Notice("Permission preset switched (current session): " + target);
             // 写完后 DSH 会推 projection 更新当前值；不主动 reload，避免抢投影
         } catch (e) {
-            new Notice("切换权限失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Failed to change permission preset: " + (e && e.message ? e.message : String(e)));
             // 失败回滚：重拉
             await this.loadPermissions();
         }
@@ -4871,16 +4871,16 @@ class DshNativeView extends ItemView {
         // v0.4.0 运行中=红色停止键（对齐 VSCode send-fab 红方块形态）
         if (this._running) {
             this.sendBtn.textContent = "■";
-            this.sendBtn.setAttribute("title", "停止 (Esc)");
-            this.sendBtn.setAttribute("aria-label", "停止");
+            this.sendBtn.setAttribute("title", "Stop (Esc)");
+            this.sendBtn.setAttribute("aria-label", "Stop");
             this.sendBtn.disabled = false;
             this.sendBtn.classList.add("is-stop");
             this.sendBtn.classList.remove("is-disabled");
             return;
         }
         this.sendBtn.textContent = "➤";
-        this.sendBtn.setAttribute("title", "发送 (Enter)");
-        this.sendBtn.setAttribute("aria-label", "发送");
+        this.sendBtn.setAttribute("title", "Send (Enter)");
+        this.sendBtn.setAttribute("aria-label", "Send");
         this.sendBtn.classList.remove("is-stop");
         const hasText = this.inputEl && this.inputEl.value.trim().length > 0;
         const hasAtt = this._attachments && this._attachments.length > 0;
@@ -4922,8 +4922,8 @@ class DshNativeView extends ItemView {
             label.textContent = a.kind === "file"
                 ? ("📄 " + a.file.name)
                 : a.kind === "image"
-                    ? ("🖼️ " + (a.part.name || "图片"))
-                    : ("📝 " + (a.path ? a.path + " 选区" : "选区"));
+                    ? ("🖼️ " + (a.part.name || "Image"))
+                    : ("📝 " + (a.path ? a.path + " selection" : "Selection"));
             const x = chip.createSpan("dsh-atchip-x");
             x.textContent = "×";
             x.addEventListener("click", () => {
@@ -4968,12 +4968,12 @@ class DshNativeView extends ItemView {
         const sel = (editor && editor.getSelection && editor.getSelection && editor.getSelection()) || "";
         if (sel.trim()) {
             this.addAttachmentSelection(sel, file ? file.path : null);
-            new Notice("已加入选区作为内容块");
+            new Notice("Added the selection as a content block");
         } else if (file) {
             this.addAttachmentFile(file);
-            new Notice("已加入文件：" + file.path);
+            new Notice("Added file: " + file.path);
         } else {
-            new Notice("没有打开的笔记或选区");
+            new Notice("No open note or selection");
             return;
         }
         if (this.inputEl) this.inputEl.focus();
@@ -4991,8 +4991,8 @@ class DshNativeView extends ItemView {
                 parts.push(a.part);
             } else if (a.kind === "selection") {
                 // 选区文本作为真实内容块嵌入（带来源标注，便于 DSH 区分上下文与指令）
-                const label = a.path ? `引用 ${a.path} 选区` : "引用选区";
-                parts.push({ type: "text", text: `\n\n--- ${label} ---\n${a.text}\n--- 选区结束 ---\n` });
+                const label = a.path ? `Quote ${a.path} selection` : "Quote selection";
+                parts.push({ type: "text", text: `\n\n--- ${label} ---\n${a.text}\n--- End of selection ---\n` });
             }
         }
         return parts;
@@ -5002,8 +5002,8 @@ class DshNativeView extends ItemView {
     _attachmentChips(attachments) {
         return (attachments || []).map((a) =>
             a.kind === "file" ? ("📄 " + a.file.name)
-                : a.kind === "image" ? ("🖼️ " + ((a.part && a.part.name) || "图片"))
-                    : ("📝 " + (a.path ? a.path + " 选区" : "选区")));
+                : a.kind === "image" ? ("🖼️ " + ((a.part && a.part.name) || "Image"))
+                    : ("📝 " + (a.path ? a.path + " selection" : "Selection")));
     }
 
     /* @ 文件补全 */
@@ -5041,7 +5041,7 @@ class DshNativeView extends ItemView {
         if (!matched.length) {
             popup.el.empty();
             const empty = popup.el.createDiv("dsh-at-empty");
-            empty.textContent = "无匹配文件";
+            empty.textContent = "No matching files";
             popup.items = [];
             popup.index = 0;
             popup.el.style.display = "block";
@@ -5144,7 +5144,7 @@ class DshNativeView extends ItemView {
         // 否则 await 期间弹窗一直是 display:none，表现为“输入 / 不弹出”。
         popup.el.empty();
         const loading = popup.el.createDiv("dsh-slash-empty");
-        loading.textContent = "加载中…";
+        loading.textContent = "Loading...";
         popup.el.style.display = "block";
         popup.isVisible = true;
         // 列表按需懒加载（每个会话缓存一次）
@@ -5163,8 +5163,8 @@ class DshNativeView extends ItemView {
         if (matched.length === 0) {
             const empty = popup.el.createDiv("dsh-slash-empty");
             empty.textContent = all.length
-                ? "无匹配技能/命令"
-                : ("暂无可用技能（" + (this._slashErr || "DSH 未返回") + "）");
+                ? "No matching skills/commands"
+                : ("No skills available (" + (this._slashErr || "DSH returned nothing") + ")");
         } else {
             for (let i = 0; i < matched.length; i++) {
                 const s = matched[i];
@@ -5172,7 +5172,7 @@ class DshNativeView extends ItemView {
                 const nameEl = item.createSpan("dsh-slash-name");
                 nameEl.textContent = "/" + s.name;
                 const tag = item.createSpan("dsh-slash-tag");
-                tag.textContent = s.kind === "skill" ? "技能" : "命令";
+                tag.textContent = s.kind === "skill" ? "Skill" : "Command";
                 const desc = item.createSpan("dsh-slash-desc");
                 desc.textContent = s.description || "";
                 item.addEventListener("mousedown", (ev) => { ev.preventDefault(); this.selectSlashItem(s); });
@@ -5252,7 +5252,7 @@ class DshNativeView extends ItemView {
                     const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : "";
                     const bytes = Math.ceil((base64.length * 3) / 4);
                     const MAX = 8 * 1024 * 1024; // 8MB 本地预检
-                    if (bytes > MAX) { new Notice("图片过大（>" + Math.round(MAX / 1048576) + "MB），已跳过"); return; }
+                    if (bytes > MAX) { new Notice("Image too large (>" + Math.round(MAX / 1048576) + " MB); skipped"); return; }
                     const ext = (blob.type.split("/")[1] || "png").replace(/[^a-z0-9]/gi, "");
                     this.addAttachmentImage({ type: "image", mediaType: blob.type, data: base64, name: "pasted-" + Date.now() + "." + ext });
                 };
@@ -5268,7 +5268,7 @@ class DshNativeView extends ItemView {
         const hasAtt = (this._attachments && this._attachments.length > 0);
         if (!text && !hasAtt) return;
         if (!this.sessionId) {
-            new Notice("请先选择或新建一个会话");
+            new Notice("Select or create a session first");
             return;
         }
         // 关闭 @ 弹窗，快照并清空附件
@@ -5293,7 +5293,7 @@ class DshNativeView extends ItemView {
         }
         const chipLabels = this._attachmentChips(attachments);
         const imageParts = attachments.filter((a) => a.kind === "image").map((a) => a.part).filter(Boolean);
-        await this.addUserBubble(text || "（空消息）", false, imageParts.length ? imageParts : null, chipLabels.length ? chipLabels : null);
+        await this.addUserBubble(text || "(empty message)", false, imageParts.length ? imageParts : null, chipLabels.length ? chipLabels : null);
         // 登记已本地发送的用户文本，防止 DSH 经 WS 回推同一 user/message 时重复渲染（Bug 3）
         if (!this._userTextsSent) this._userTextsSent = new Set();
         this._userTextsSent.add(((stripSystemContext(text) || "").replace(/\s+/g, " ").trim()));
@@ -5313,7 +5313,7 @@ class DshNativeView extends ItemView {
         this._wsCatchup = false;
         this.beginAssistantBubble();
         this._running = true;
-        this.setLiveBar("思考中…");
+        this.setLiveBar("Thinking...");
         this.startTurnPoll();
         try {
             // 若加载会话时正在后台纠正默认模型大小写，先等它完成，避免 prompt 抢跑仍用错误模型
@@ -5333,7 +5333,7 @@ class DshNativeView extends ItemView {
             const msg = e && e.message ? e.message : String(e);
             this.diagLastPrompt = "prompt:err " + msg.slice(0, 200);
             this.updateDiag();
-            this.appendAssistant("*\n\n> ⚠️ 发送失败：" + msg + "\n");
+            this.appendAssistant("*\n\n> ⚠️ Send failed: " + msg + "\n");
             this.finalizeAssistant();
         }
     }
@@ -5399,13 +5399,13 @@ class DshNativeView extends ItemView {
         // hover 操作条：对齐 VSCode TurnActions，只保留「复制」；重试/分叉不再挂每条消息
         const bubble = this.assistantEl;
         const actions = bubble.createDiv("dsh-msg-actions");
-        const copyBtn = actions.createEl("button", { cls: "dsh-mini-btn", attr: { title: "复制回答" } });
+        const copyBtn = actions.createEl("button", { cls: "dsh-mini-btn", attr: { title: "Copy answer" } });
         copyBtn.textContent = "📋";
         copyBtn.addEventListener("click", () => {
             const txt = (bubble && bubble._md) || this.assistantMd || "";
             if (navigator.clipboard && navigator.clipboard.writeText) {
                 navigator.clipboard.writeText(txt).then(() => {
-                    copyBtn.textContent = "已复制";
+                    copyBtn.textContent = "Copied";
                     setTimeout(() => { copyBtn.textContent = "📋"; }, 1200);
                 }).catch(() => {});
             }
@@ -5459,13 +5459,13 @@ class DshNativeView extends ItemView {
                 summary.root = this._activityHolder.createDiv("dsh-activity is-active dsh-activity-overflow");
                 summary.icon = summary.root.createSpan("dsh-activity-icon"); summary.icon.textContent = "📦";
                 summary.text = summary.root.createSpan("dsh-activity-text");
-                summary.text.textContent = "更多活动";
+                summary.text.textContent = "More activity";
                 summary.detail = summary.root.createSpan("dsh-activity-detail");
                 this._activities.set("__overflow__", summary);
             }
             summary._extraCount = (summary._extraCount || 0) + 1;
             const finished = t.endsWith("-end");
-            summary.detail.textContent = " — 已折叠 " + summary._extraCount + " 个活动" + (finished ? "（含已完成）" : "（进行中）");
+            summary.detail.textContent = " — collapsed " + summary._extraCount + " activities" + (finished ? " (including completed)" : " (in progress)");
             this.scrollToBottom();
             return;
         }
@@ -5477,14 +5477,14 @@ class DshNativeView extends ItemView {
                 // 子代理伪装成 tool/call：换脸成 👥 子代理（Bug 4 核心修复）
                 const sa = subagentMeta(data.name || data.toolName, data.args || data.input || data);
                 if (sa) return sa;
-                return "🔧 调用工具：" + (data.name || data.toolName || "工具");
+                return "🔧 Calling tool: " + (data.name || data.toolName || "Tool");
             }
-            if (t === "agent-start" || t === "agent-end") return "👥 Agent：" + (data.name || data.agentId || "");
+            if (t === "agent-start" || t === "agent-end") return "👥 Agent: " + (data.name || data.agentId || "");
             if (t === "subagent-start" || t === "subagent-end") {
                 const task = data.task || data.description || "";
-                return "👥 子代理：" + (data.name || data.agentId || data.subagentId || "工作") + (task ? "（" + task.slice(0, 30) + "）" : "");
+                return "👥 Subagent: " + (data.name || data.agentId || data.subagentId || "Work") + (task ? " (" + task.slice(0, 30) + ")" : "");
             }
-            if (t === "step-start" || t === "step-end") return "📍 步骤：" + (data.title || data.name || data.step || "");
+            if (t === "step-start" || t === "step-end") return "📍 Step: " + (data.title || data.name || data.step || "");
             return "· " + t;
         })();
         if (!row) {
@@ -5499,9 +5499,9 @@ class DshNativeView extends ItemView {
             row.glyph.textContent = this._toolGlyph(data.name || data.toolName);
             row.text = row.head.createSpan("dsh-activity-text"); row.text.textContent = label;
             if (t === "agent-start" || t === "subagent-start" || t === "agent-end" || t === "subagent-end") {
-                row.head.createSpan("dsh-activity-badge").textContent = "子代理";
+                row.head.createSpan("dsh-activity-badge").textContent = "Subagents";
             } else if (this._isEditTool(data.name || data.toolName)) {
-                row.head.createSpan("dsh-activity-badge dsh-activity-badge-edit").textContent = "编辑";
+                row.head.createSpan("dsh-activity-badge dsh-activity-badge-edit").textContent = "Edit";
             }
             row.detail = row.head.createSpan("dsh-activity-detail");
             row.chev = row.head.createSpan("dsh-activity-chev");
@@ -5543,11 +5543,11 @@ class DshNativeView extends ItemView {
                     const preview = row._result.slice(0, 200);
                     if (preview) row.detail.textContent = " — " + preview.replace(/\s+/g, " ");
                 } else if (data.error) {
-                    row._result = "出错：" + String(data.error);
+                    row._result = "Error: " + String(data.error);
                     row.detail.textContent = " — " + row._result.slice(0, 200);
                 } else if (foldIsErrorResult(data)) {
-                    row._result = "工具执行出错";
-                    row.detail.textContent = " — 工具执行出错";
+                    row._result = "Tool execution error";
+                    row.detail.textContent = " — tool execution error";
                 }
             } catch (_e) { /* 忽略序列化失败 */ }
             if (row._open) this._renderActivityBody(row);
@@ -5575,18 +5575,18 @@ class DshNativeView extends ItemView {
         row.body.empty();
         if (row._args) {
             const lbl = row.body.createDiv("dsh-activity-body-label");
-            lbl.textContent = "参数";
+            lbl.textContent = "Parameters";
             const pre = row.body.createEl("pre", { cls: "dsh-activity-body-pre" });
             pre.textContent = row._args;
         }
         if (row._result) {
             const lbl = row.body.createDiv("dsh-activity-body-label");
-            lbl.textContent = "结果";
+            lbl.textContent = "Result";
             const pre = row.body.createEl("pre", { cls: "dsh-activity-body-pre" });
             pre.textContent = row._result;
         }
         if (!row._args && !row._result) {
-            row.body.createDiv("dsh-activity-body-empty").textContent = "（无详情）";
+            row.body.createDiv("dsh-activity-body-empty").textContent = "(no details)";
         }
     }
 
@@ -5611,7 +5611,7 @@ class DshNativeView extends ItemView {
             if (cleanThinking.trim()) {
                 const det = contentEl.createEl("details", { cls: "dsh-thinking" });
                 const sum = det.createEl("summary");
-                sum.textContent = "💭 思考过程";
+                sum.textContent = "💭 Reasoning";
                 const tw = det.createDiv("dsh-thinking-body");
                 await MarkdownRenderer.render(this.app, cleanThinking, tw, "", this);
                 this.postProcessDshUi(tw, done);
@@ -5669,11 +5669,11 @@ class DshNativeView extends ItemView {
         if (done) {
             const callout = document.createElement("div");
             callout.className = "dui-callout dui-callout-warning";
-            callout.textContent = "⚠️ 组件渲染失败（JSON 无法解析）";
+            callout.textContent = "⚠️ Component render failed (could not parse JSON)";
             const details = document.createElement("details");
             const sum = document.createElement("summary");
             sum.className = "muted";
-            sum.textContent = "原始内容";
+            sum.textContent = "Raw content";
             const pre2 = document.createElement("pre");
             pre2.className = "code-block";
             pre2.textContent = raw;
@@ -5682,7 +5682,7 @@ class DshNativeView extends ItemView {
             wrap.appendChild(callout);
             wrap.appendChild(details);
         } else {
-            wrap.textContent = "⚙️ 组件生成中…";
+            wrap.textContent = "⚙️ Generating component...";
         }
         container.appendChild(wrap);
     }
@@ -5736,11 +5736,11 @@ class DshNativeView extends ItemView {
             if (done) {
                 const callout = document.createElement("div");
                 callout.className = "dui-callout dui-callout-warning";
-                callout.textContent = "⚠️ 组件渲染失败（JSON 无法解析）";
+                callout.textContent = "⚠️ Component render failed (could not parse JSON)";
                 const details = document.createElement("details");
                 const sum = document.createElement("summary");
                 sum.className = "muted";
-                sum.textContent = "原始内容";
+                sum.textContent = "Raw content";
                 const pre2 = document.createElement("pre");
                 pre2.className = "code-block";
                 pre2.textContent = text;
@@ -5749,7 +5749,7 @@ class DshNativeView extends ItemView {
                 wrap.appendChild(callout);
                 wrap.appendChild(details);
             } else {
-                wrap.textContent = "⚙️ 组件生成中…";
+                wrap.textContent = "⚙️ Generating component...";
             }
             try { pre.replaceWith(wrap); } catch (_e) {}
         });
@@ -6006,8 +6006,8 @@ class DshNativeView extends ItemView {
         if (turn && turn.ended && turn.turnNo !== undefined && turn.lastSeq !== undefined && this.sessionId) {
             const divider = bubble.createDiv("dsh-fork-divider");
             const line = divider.createDiv("dsh-fork-divider-line");
-            const fk = line.createEl("button", { cls: "dsh-fork-divider-btn", attr: { title: "从本轮结束处分叉出新会话" } });
-            fk.textContent = "⑂ 第 " + turn.turnNo + " 轮";
+            const fk = line.createEl("button", { cls: "dsh-fork-divider-btn", attr: { title: "Fork a new session from the end of this turn" } });
+            fk.textContent = "⑂ Turn " + turn.turnNo + "";
             fk.addEventListener("click", () => this.forkSessionRowAt(this.sessionId, turn.lastSeq));
         }
         const content = bubble.createDiv("dsh-msg-content");
@@ -6021,12 +6021,12 @@ class DshNativeView extends ItemView {
         // 对齐 VSCode TurnActions：操作条只保留「复制」；分叉在回合分隔线上
         if (turn && typeof turn.text === "string" && turn.text.trim()) {
             const bar = bubble.createDiv("dsh-msg-actions");
-            const cp = bar.createEl("button", { cls: "dsh-msg-action-btn", attr: { title: "复制回答" } });
+            const cp = bar.createEl("button", { cls: "dsh-msg-action-btn", attr: { title: "Copy answer" } });
             cp.textContent = "📋";
             cp.addEventListener("click", () => {
                 navigator.clipboard.writeText(turn.text || "").then(
-                    () => new Notice("已复制"),
-                    () => new Notice("复制失败"),
+                    () => new Notice("Copied"),
+                    () => new Notice("Copy failed"),
                 );
             });
         }
@@ -6038,10 +6038,10 @@ class DshNativeView extends ItemView {
     renderTurnErrorBlock(parentEl, err) {
         if (!parentEl || !err) return;
         const box = parentEl.createDiv("dsh-turn-error");
-        box.createDiv("dsh-turn-error-title").textContent = err.code ? `⚠️ 本回合失败 · ${err.code}` : "⚠️ 本回合失败";
-        box.createDiv("dsh-turn-error-body").textContent = err.message || "服务端未提供错误详情";
+        box.createDiv("dsh-turn-error-title").textContent = err.code ? `⚠️ This turn failed · ${err.code}` : "⚠️ This turn failed";
+        box.createDiv("dsh-turn-error-body").textContent = err.message || "The server provided no error details";
         box.createDiv("dsh-turn-error-hint").textContent =
-            "消息已送达 DSH，但这一轮没有跑起来（模型/服务端错误）。同一会话在 DSH 网页版可见完整报错。";
+            "The message reached DSH, but this turn could not run (model/server error). Open this session in DSH web to see the full error.";
     }
 
     /** 实时回合失败：立即 Notice + 把错误写进助手气泡（走 assistantMd，finalize 后仍可见），
@@ -6051,10 +6051,10 @@ class DshNativeView extends ItemView {
         const code = err.code ? ` · ${err.code}` : "";
         this.diagLastPrompt = `turn:err${code} ${String(err.message || "").slice(0, 160)}`;
         try { this.updateDiag(); } catch (_e) { /* 诊断条非关键路径 */ }
-        try { new Notice(`DSH 回合失败${code}：${err.message}`, 12000); } catch (_e) { /* Notice 失败不影响渲染 */ }
-        if (!(this.assistantMd || "").includes("本回合失败")) {
-            const msg = String(err.message || "服务端未提供错误详情").replace(/\r?\n+/g, " ");
-            this.assistantMd = `${this.assistantMd || ""}\n\n> [!warning] 本回合失败${code}\n> ${msg}\n`;
+        try { new Notice(`DSH turn failed${code}: ${err.message}`, 12000); } catch (_e) { /* Notice 失败不影响渲染 */ }
+        if (!(this.assistantMd || "").includes("This turn failed")) {
+            const msg = String(err.message || "The server provided no error details").replace(/\r?\n+/g, " ");
+            this.assistantMd = `${this.assistantMd || ""}\n\n> [!warning] This turn failed${code}\n> ${msg}\n`;
         }
     }
 
@@ -6081,7 +6081,7 @@ class DshNativeView extends ItemView {
                 const clean = stripSystemContext(seg.text || "") || "";
                 if (!clean.trim()) continue;
                 const det = contentEl.createEl("details", { cls: "dsh-thinking" });
-                det.createEl("summary").textContent = "💭 思考过程";
+                det.createEl("summary").textContent = "💭 Reasoning";
                 const tw = det.createDiv("dsh-thinking-body");
                 await MarkdownRenderer.render(this.app, clean, tw, "", this);
                 this.postProcessDshUi(tw, true);
@@ -6130,8 +6130,8 @@ class DshNativeView extends ItemView {
         const wrap = contentEl.createDiv("dsh-tool-group");
         const head = wrap.createDiv("dsh-tool-group-head");
         head.createSpan("dsh-tool-group-tri").textContent = "▸";
-        head.createSpan("dsh-tool-group-name").textContent = "工具组";
-        head.createSpan("dsh-tool-group-count").textContent = " · " + acts.length + " 步" + (running ? " · 进行中" : "");
+        head.createSpan("dsh-tool-group-name").textContent = "Tool group";
+        head.createSpan("dsh-tool-group-count").textContent = " · " + acts.length + " steps" + (running ? " · in progress" : "");
         head.createSpan("dsh-tool-group-names").textContent = uniq.slice(0, 3).join(" · ");
         const body = wrap.createDiv("dsh-tool-group-body");
         body.style.display = "none";
@@ -6154,12 +6154,12 @@ class DshNativeView extends ItemView {
             if (!summary) {
                 summary = holder.createDiv("dsh-activity dsh-activity-overflow");
                 summary.createSpan("dsh-activity-icon").textContent = "📦";
-                summary.createSpan("dsh-activity-text").textContent = "更多活动";
+                summary.createSpan("dsh-activity-text").textContent = "More activity";
                 summary.createSpan("dsh-activity-detail").className = "dsh-activity-detail";
             }
             const d = summary.querySelector(".dsh-activity-detail") || summary.createSpan("dsh-activity-detail");
             const n = holder.querySelectorAll(".dsh-activity:not(.dsh-activity-overflow)").length - MAX + 1;
-            d.textContent = ` — 已折叠 ${Math.max(n, 1)} 个活动`;
+            d.textContent = ` — collapsed ${Math.max(n, 1)} activities`;
             return;
         }
         const row = holder.createDiv(`dsh-activity ${act.state === "running" ? "is-active" : act.state === "error" ? "is-error" : "is-done"}`);
@@ -6170,8 +6170,8 @@ class DshNativeView extends ItemView {
         else status.textContent = act.state === "error" ? "✕" : "✓";
         head.createSpan("dsh-activity-glyph").textContent = this._toolGlyph(act.name);
         head.createSpan("dsh-activity-text").textContent = act.label;
-        if (act.kind === "subagent") head.createSpan("dsh-activity-badge").textContent = "子代理";
-        if (this._isEditTool(act.name)) head.createSpan("dsh-activity-badge dsh-activity-badge-edit").textContent = "编辑";
+        if (act.kind === "subagent") head.createSpan("dsh-activity-badge").textContent = "Subagents";
+        if (this._isEditTool(act.name)) head.createSpan("dsh-activity-badge dsh-activity-badge-edit").textContent = "Edit";
         const detail = head.createSpan("dsh-activity-detail");
         const prev = act.resultPreview || act.detail || "";
         if (prev) detail.textContent = " — " + String(prev).replace(/\s+/g, " ").slice(0, 80);
@@ -6180,11 +6180,11 @@ class DshNativeView extends ItemView {
             const body = row.createDiv("dsh-activity-body");
             body.style.display = "none";
             if (argsStr) {
-                body.createDiv("dsh-activity-body-label").textContent = "参数";
+                body.createDiv("dsh-activity-body-label").textContent = "Parameters";
                 body.createEl("pre", { cls: "dsh-activity-body-pre" }).textContent = argsStr;
             }
             if (act.resultPreview) {
-                body.createDiv("dsh-activity-body-label").textContent = "结果";
+                body.createDiv("dsh-activity-body-label").textContent = "Result";
                 body.createEl("pre", { cls: "dsh-activity-body-pre" }).textContent = act.resultPreview;
             }
             const chev = head.createSpan("dsh-activity-chev");
@@ -6272,7 +6272,7 @@ class DshNativeView extends ItemView {
             const id = (img && img.attachmentId) || ref.attachmentId;
             const dataUrl = img && typeof img.dataUrl === "string" ? img.dataUrl : undefined;
             if (!id && !dataUrl) continue;
-            const name = (img && img.name) || ref.name || "图片";
+            const name = (img && img.name) || ref.name || "Image";
             const el = box.createEl("img", { cls: "dsh-msg-image", attr: { alt: name, title: name, loading: "lazy" } });
             el.addEventListener("click", () => el.classList.toggle("is-open"));
             if (dataUrl) { el.src = dataUrl; continue; }
@@ -6291,7 +6291,7 @@ class DshNativeView extends ItemView {
             }).catch(() => {
                 el.removeClass("is-loading");
                 el.addClass("is-broken");
-                el.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️（图片加载失败）", className: "dsh-msg-image-fallback" }));
+                el.replaceWith(Object.assign(document.createElement("span"), { textContent: "🖼️ (Image failed to load)", className: "dsh-msg-image-fallback" }));
             });
         }
     }
@@ -6319,7 +6319,7 @@ class DshNativeView extends ItemView {
     requestCancel() {
         if (!this.sessionId) return;
         this.api.cancel(this.sessionId).catch(() => {});
-        new Notice("已发送中断请求");
+        new Notice("Interrupt request sent");
     }
     // 检查是否还有未完成的工具/子代理活动
     _hasRunningActivity() {
@@ -6533,7 +6533,7 @@ class DshNativeView extends ItemView {
                 this._running = true;
                 this.startElapsed();
                 this.updateSendState();
-                this.setLiveBar("思考中…");
+                this.setLiveBar("Thinking...");
                 break;
             case "assistant/chunk": {
                 const chunk = ev.data && ev.data.chunk;
@@ -6641,7 +6641,7 @@ class DshNativeView extends ItemView {
                         callId: foldResultCallId(d),
                         toolCallId: foldResultCallId(d),
                         result: preview,
-                        error: foldIsErrorResult(d) ? "工具执行出错" : undefined,
+                        error: foldIsErrorResult(d) ? "Tool execution error" : undefined,
                     },
                 });
                 break;
@@ -6726,8 +6726,8 @@ class DshNativeView extends ItemView {
         if (this._planActive) {
             has = true;
             const banner = strip.createDiv("dsh-plan-banner");
-            banner.createSpan({ text: "🗺 Plan 模式 — 只读研究，方案需批准后执行" });
-            const off = banner.createEl("button", { cls: "dsh-link-btn", text: "退出" });
+            banner.createSpan({ text: "🗺 Plan mode — read-only research; the plan must be approved before execution" });
+            const off = banner.createEl("button", { cls: "dsh-link-btn", text: "Exit" });
             off.addEventListener("click", () => {
                 if (this.sessionId) {
                     this.api.prompt(this.sessionId, [{ type: "text", text: "/plan off" }], "queue").catch(() => {});
@@ -6745,7 +6745,7 @@ class DshNativeView extends ItemView {
             const fill = bar.createDiv("dsh-todo-bar-fill");
             fill.style.width = `${this._todos.length ? (done / this._todos.length) * 100 : 0}%`;
             const curEl = head.createSpan("dsh-todo-cur");
-            curEl.textContent = cur ? cur.content : (done === this._todos.length ? "全部完成" : "…");
+            curEl.textContent = cur ? cur.content : (done === this._todos.length ? "All complete" : "…");
             const chev = head.createSpan("dsh-todo-chev");
             chev.textContent = this._todoOpen ? "▾" : "▸";
             // 点击表头展开/收起任务清单
@@ -6775,7 +6775,7 @@ class DshNativeView extends ItemView {
         const items = (payload && Array.isArray(payload.items)) ? payload.items : [];
         if (!items.length) { strip.style.display = "none"; return; }
         for (const it of items) {
-            const text = ((it.content || []).map((c) => c.text || "").join("") || "").trim() || "（空消息）";
+            const text = ((it.content || []).map((c) => c.text || "").join("") || "").trim() || "(empty message)";
             const chip = strip.createDiv("dsh-queue-chip");
             chip.setAttribute("title", text);
             const pre = chip.createSpan("dsh-queue-pre");
@@ -6783,19 +6783,19 @@ class DshNativeView extends ItemView {
             const txt = chip.createSpan("dsh-queue-text");
             txt.textContent = text.length > 40 ? text.slice(0, 40) + "…" : text;
             // v0.4.0 队列操作（对齐 VSCode queue-edit/queue-steer）：编辑 / 插队转向 / 移除
-            const ed = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini", text: "✎", attr: { title: "编辑排队消息" } });
+            const ed = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini", text: "✎", attr: { title: "Edit queued message" } });
             ed.addEventListener("click", () => this.queueEditRow(it));
             if (it.placement !== "steering") {
-                const st = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini dsh-queue-steer", text: "⇢", attr: { title: "插队转向：立即作用于当前运行轮" } });
+                const st = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini dsh-queue-steer", text: "⇢", attr: { title: "Steer: take effect immediately in the currently running turn" } });
                 st.addEventListener("click", () => {
                     if (this.sessionId && it.id) {
                         this.api.queueSteer(this.sessionId, it.id).catch((e) => {
-                            new Notice("插队失败：" + (e && e.message ? e.message : String(e)));
+                            new Notice("Steer failed: " + (e && e.message ? e.message : String(e)));
                         });
                     }
                 });
             }
-            const rm = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini dsh-queue-rm", text: "×", attr: { title: "移除" } });
+            const rm = chip.createEl("span", { cls: "dsh-icon-btn dsh-icon-mini dsh-queue-rm", text: "×", attr: { title: "Remove" } });
             rm.addEventListener("click", () => {
                 if (this.sessionId && it.id) {
                     this.api.queueRemove(this.sessionId, it.id).catch(() => {});
@@ -6809,21 +6809,21 @@ class DshNativeView extends ItemView {
     queueEditRow(it) {
         const text = ((it.content || []).map((c) => c.text || "").join("")) || "";
         const modal = new Modal(this.app);
-        modal.titleEl.setText("编辑排队消息");
+        modal.titleEl.setText("Edit queued message");
         const ta = modal.contentEl.createEl("textarea", { cls: "dsh-queue-edit-area" });
         ta.value = text;
         ta.rows = 5;
         const row = modal.contentEl.createDiv("dsh-modal-row");
-        const ok = row.createEl("button", { cls: "mod-cta", text: "保存" });
+        const ok = row.createEl("button", { cls: "mod-cta", text: "Save" });
         ok.addEventListener("click", () => {
             modal.close();
             if (this.sessionId && it.id && ta.value.trim()) {
                 this.api.queueEdit(this.sessionId, it.id, ta.value).catch((e) => {
-                    new Notice("编辑失败：" + (e && e.message ? e.message : String(e)));
+                    new Notice("Edit failed: " + (e && e.message ? e.message : String(e)));
                 });
             }
         });
-        const cancel = row.createEl("button", { text: "取消" });
+        const cancel = row.createEl("button", { text: "Cancel" });
         cancel.addEventListener("click", () => modal.close());
         modal.open();
         ta.focus();
@@ -6866,12 +6866,12 @@ class DshNativeView extends ItemView {
                 const row = (this.sessions || []).find((s) => s.sessionId === entry.sessionId);
                 const title = row ? (this._resolveTitle(row) || row.title || entry.sessionId.slice(0, 8)) : entry.sessionId.slice(0, 8);
                 const badge = card.createDiv("dsh-pending-source");
-                badge.textContent = "🔔 来自会话《" + title + "》 · 切换 →";
+                badge.textContent = "🔔 From session \"" + title + "\" · Switch →";
                 badge.addEventListener("click", () => this.switchSession(entry.sessionId));
             }
             if (entry.kind === "approval") {
                 const titleEl = card.createDiv("dsh-pending-title");
-                titleEl.textContent = "🔐 需要审批：" + (entry.toolName || "");
+                titleEl.textContent = "🔐 Approval required: " + (entry.toolName || "");
                 if (entry.reason) {
                     const reasonEl = card.createDiv("dsh-pending-reason");
                     reasonEl.textContent = entry.reason;
@@ -6888,20 +6888,20 @@ class DshNativeView extends ItemView {
                 }
                 const actions = card.createDiv("dsh-pending-actions");
                 const allowBtn = actions.createEl("button", { cls: "dsh-btn mod-cta" });
-                allowBtn.textContent = "允许一次";
+                allowBtn.textContent = "Allow once";
                 allowBtn.addEventListener("click", () => {
                     // DSH 契约 outcome 枚举是 "allowed-once"（不是 "allowed"；发错会被拒）
                     this.answerApproval(key, "allowed-once");
                 });
                 const denyBtn = actions.createEl("button", { cls: "dsh-btn" });
-                denyBtn.textContent = "拒绝";
+                denyBtn.textContent = "Deny";
                 denyBtn.addEventListener("click", () => {
                     this.answerApproval(key, "rejected");
                 });
             } else {
                 // 提问卡片：对齐 VSCode QuestionCardView，支持单选/多选选项 + 自定义回答
                 const qTitleEl = card.createDiv("dsh-pending-title");
-                qTitleEl.textContent = "❓ DSH 提问";
+                qTitleEl.textContent = "❓ DSH question";
                 const questions = entry.questions || [];
                 // 每题草稿：{ selected: string[]（选中项 label）, custom: string } → 交给 questionAnswer 编码
                 const drafts = questions.map(() => ({ selected: [], custom: "" }));
@@ -6914,7 +6914,7 @@ class DshNativeView extends ItemView {
                     const plan = qObj.intent && qObj.intent.kind === "plan-review" ? qObj.intent : null;
                     const qWrap = card.createDiv("dsh-question-item");
                     if (qObj.header) qWrap.createDiv("dsh-question-header").textContent = String(qObj.header);
-                    if (plan) qWrap.createDiv("dsh-question-intent").textContent = "📋 方案审阅 — 下方计划需你批准后才会执行";
+                    if (plan) qWrap.createDiv("dsh-question-intent").textContent = "📋 Plan review — the plan below will run only after you approve it";
                     qWrap.createDiv("dsh-question-label").textContent = (qi + 1) + ". " + qText;
                     if (qObj.detail) {
                         const detailEl = qWrap.createDiv(plan ? "dsh-question-detail dsh-question-plan" : "dsh-question-detail");
@@ -6957,13 +6957,13 @@ class DshNativeView extends ItemView {
                     // 自定义回答输入
                     const customInput = qWrap.createEl("input", {
                         cls: "dsh-native-input dsh-question-custom",
-                        attr: { type: "text", placeholder: "或输入自定义回答…" }
+                        attr: { type: "text", placeholder: "Or enter a custom answer..." }
                     });
                     customInput.addEventListener("input", () => { drafts[qi].custom = customInput.value; });
                 });
                 const actions = card.createDiv("dsh-pending-actions");
                 const ansBtn = actions.createEl("button", { cls: "dsh-btn mod-cta" });
-                ansBtn.textContent = "回答";
+                ansBtn.textContent = "Answer";
                 ansBtn.addEventListener("click", () => {
                     // 结构化应答 {answers:[{id, selected:[label…], custom?}]}——编码规则见 QUESTION-PURE
                     this.answerQuestion(key, questionAnswer(questions, drafts));
@@ -6984,7 +6984,7 @@ class DshNativeView extends ItemView {
                 outcome,
             });
         } catch (e) {
-            new Notice("审批回复失败：" + e.message);
+            new Notice("Failed to send approval response: " + e.message);
         }
         this.clearPending(key);
     }
@@ -7001,7 +7001,7 @@ class DshNativeView extends ItemView {
                 answer,
             });
         } catch (e) {
-            new Notice("回答失败：" + e.message);
+            new Notice("Failed to send answer: " + e.message);
         }
         this.clearPending(key);
     }
@@ -7020,10 +7020,10 @@ class HistoryModal extends Modal {
         contentEl.empty();
         contentEl.addClass("dsh-history-modal");
         const head = contentEl.createDiv("dsh-history-head");
-        head.setText("历史会话");
+        head.setText("Session history");
         const search = contentEl.createEl("input", {
             cls: "dsh-history-search",
-            attr: { placeholder: "搜索会话名 / ID…", type: "text" },
+            attr: { placeholder: "Search session name / ID...", type: "text" },
         });
         const list = contentEl.createDiv("dsh-history-list");
         const render = (q) => {
@@ -7036,7 +7036,7 @@ class HistoryModal extends Modal {
                 return t.toLowerCase().includes(ql);
             });
             if (filtered.length === 0) {
-                list.createDiv("dsh-history-empty").setText("无匹配会话");
+                list.createDiv("dsh-history-empty").setText("No matching sessions");
                 return;
             }
             for (const s of filtered) {
@@ -7081,21 +7081,21 @@ class DshNativeSettingTab extends PluginSettingTab {
         // ===== 常用（人话在这：日常真正会动的几条）=====
         // 对齐 dsh-vscode 0.21.x：第一屏只放"看得懂、也能改"的设置；内部名/技术项
         // （启动命令、Vault 路径、安装目录、Token、版本指纹…）一律收进下方「高级」默认收起。
-        new Setting(containerEl).setName("常用").setHeading();
+        new Setting(containerEl).setName("General").setHeading();
 
         // 1) 安装状态放第一：这是唯一会让整个面板不可用的情况，坏了要能一键修
         new Setting(containerEl)
-            .setName("DSH 安装状态")
-            .setDesc("检查 DSH（@deepseek-ai/dsh）是否已安装；未安装时可一键克隆 + install。")
-            .addButton((b) => b.setButtonText("重新检测").onClick(async () => {
-                this._dshStatusEl.setText("检测中…");
+            .setName("DSH installation status")
+            .setDesc("Check whether DSH (@deepseek-ai/dsh) is installed. If it is missing, you can clone and install it here.")
+            .addButton((b) => b.setButtonText("Check again").onClick(async () => {
+                this._dshStatusEl.setText("Checking...");
                 const r = detectDsh();
                 this._dshStatus(r, defaultInstallDir);
             }))
-            .addButton((b) => b.setButtonText("一键安装").onClick(async () => {
+            .addButton((b) => b.setButtonText("Install automatically").onClick(async () => {
                 const target = this.plugin.settings.installDir || path.join(os.homedir(), "deepseek-harness");
-                this._dshStatusEl.setText("开始安装到 " + target + " …");
-                new Notice("DSH 克隆开始（首次较慢，可能 1-5 分钟）", 0);
+                this._dshStatusEl.setText("Installing into " + target + " …");
+                new Notice("DSH clone started (the first run may take 1-5 minutes)", 0);
                 const result = await installDsh(target, ({ phase, stream, text }) => {
                     if (phase) this._dshStatusEl.setText(phase);
                     else if (text && stream === "stderr") {
@@ -7106,7 +7106,7 @@ class DshNativeSettingTab extends PluginSettingTab {
                 }, this.plugin.settings.installUrl);
                 this._dshStatusEl.setText(result.message);
                 if (result.ok) {
-                    new Notice("DSH 安装完成 ✓", 5000);
+                    new Notice("DSH installation complete ✓", 5000);
                     // 把配置自动填上
                     this.plugin.settings.startupCommand = "pnpm dsh web --port {port}";
                     this.plugin.settings.installDir = result.dir || target;
@@ -7114,11 +7114,11 @@ class DshNativeSettingTab extends PluginSettingTab {
                     // 重新刷一下展示
                     this.display();
                 } else {
-                    new Notice("安装失败：" + result.message, 10000);
+                    new Notice("Installation failed: " + result.message, 10000);
                 }
             }));
         // 状态行（检测结果直接写在上面那一条的描述位）
-        const statusRow = new Setting(containerEl).setName("状态").setDesc("");
+        const statusRow = new Setting(containerEl).setName("Status").setDesc("");
         this._dshStatusEl = statusRow.descEl;
         this._dshStatusEl.style.fontFamily = "var(--font-monospace,monospace)";
         this._dshStatus(detectDsh(), defaultInstallDir);
@@ -7128,16 +7128,16 @@ class DshNativeSettingTab extends PluginSettingTab {
         //    2026-10-19：DSH 0.2.1 起桌面版端口由系统分配、每次启动都变（--port 0），不再有固定 19387。
         const discoveredPorts = this.plugin.discoveredPorts || [];
         new Setting(containerEl)
-            .setName("连接的 DSH 实例")
+            .setName("DSH instance to connect")
             .setDesc(
-                "自动＝运行时发现桌面版 App 的本地端口（DSH 0.2.1 起端口每次启动都变），没起再试旧版 dsh web；两者都只连不接管桌面版。" +
-                (discoveredPorts.length ? " 当前发现：" + discoveredPorts.join(", ") : " 当前未发现桌面版端口。"),
+                "Auto: discover the desktop app's local port at runtime (its port changes on each launch since DSH 0.2.1), and fall back to legacy dsh web. Both options only connect; neither takes over the desktop app." +
+                (discoveredPorts.length ? " Currently discovered: " + discoveredPorts.join(", ") : " No desktop app port discovered yet."),
             )
             .addDropdown((d) =>
                 d
-                    .addOption("auto", "自动（优先桌面版 App）")
-                    .addOption("desktop", "桌面版 App（端口自动发现）")
-                    .addOption("legacy", "旧版 dsh web（自定义端口）")
+                    .addOption("auto", "Auto (desktop app first)")
+                    .addOption("desktop", "Desktop app (auto-discovered port)")
+                    .addOption("legacy", "Legacy dsh web (custom port)")
                     .setValue(this.plugin.settings.instance || "auto")
                     .onChange(async (v) => {
                         this.plugin.settings.instance = v;
@@ -7146,7 +7146,7 @@ class DshNativeSettingTab extends PluginSettingTab {
                     })
             );
         if ((this.plugin.settings.instance || "auto") === "legacy") {
-            new Setting(containerEl).setName("旧版 dsh web 端口").setDesc("只在上面选「旧版 dsh web」时生效（旧 CLI 默认 3080）。").addText((t) =>
+            new Setting(containerEl).setName("Legacy dsh web port").setDesc("Only used when 'Legacy dsh web' is selected above (the legacy CLI defaults to 3080).").addText((t) =>
                 t.setPlaceholder("3080").setValue(String(this.plugin.settings.port)).onChange(async (v) => {
                     const n = parseInt(v, 10);
                     if (!isNaN(n)) {
@@ -7157,17 +7157,17 @@ class DshNativeSettingTab extends PluginSettingTab {
             );
         }
         // 桌面版没在跑时：自动打开 App（插件不接管它的生命周期）
-        new Setting(containerEl).setName("找不到实例时自动打开桌面版 App").setDesc("打开面板时若连不上，自动启动桌面版（找不到安装位置时只提示）。").addToggle((t) =>
+        new Setting(containerEl).setName("Open the desktop app automatically when no instance is found").setDesc("If the panel cannot connect, start the desktop app automatically (only a notice is shown if its install location is not found).").addToggle((t) =>
             t.setValue(!!this.plugin.settings.openDesktopWhenMissing).onChange(async (v) => {
                 this.plugin.settings.openDesktopWhenMissing = v;
                 await this.plugin.saveSettings();
             })
         );
-        new Setting(containerEl).setName("现在打开桌面版 App").setDesc("桌面版由它自己管理（插件不重启它）；这里只是帮你把它拉起来。").addButton((b) =>
-            b.setButtonText("打开").onClick(() => this.plugin.openDesktopApp())
+        new Setting(containerEl).setName("Open the desktop app now").setDesc("The desktop app manages itself (the plugin does not restart it); this button only opens it for you.").addButton((b) =>
+            b.setButtonText("Open").onClick(() => this.plugin.openDesktopApp())
         );
         // 3) 自动启动（只管旧版实例；桌面版由 App 自己管）
-        new Setting(containerEl).setName("自动启动").setDesc("「旧版 dsh web」模式下，端口无服务时自动运行启动命令；桌面版实例不适用（由 App 自己管理）。").addToggle((t) =>
+        new Setting(containerEl).setName("Auto-start").setDesc("In 'Legacy dsh web' mode, run the startup command automatically when the port has no service. Not applicable to desktop app instances (managed by the app itself).").addToggle((t) =>
             t.setValue(this.plugin.settings.autoStart).onChange(async (v) => {
                 this.plugin.settings.autoStart = v;
                 await this.plugin.saveSettings();
@@ -7175,12 +7175,12 @@ class DshNativeSettingTab extends PluginSettingTab {
         );
         // 4) 发送模式（mode）
         new Setting(containerEl)
-            .setName("发送模式")
-            .setDesc("session.prompt 的 mode：queue（追加排队）/ steer（打断当前轮，DSH 决定是插入还是转下一条）。")
+            .setName("Send mode")
+            .setDesc("The session.prompt mode: queue (append and wait) or steer (interrupt the current turn; DSH decides whether to insert or send next).")
             .addDropdown((d) =>
                 d
-                    .addOption("queue", "queue（默认，追加排队）")
-                    .addOption("steer", "steer（打断/插队）")
+                    .addOption("queue", "queue (default; append to queue)")
+                    .addOption("steer", "steer (interrupt/prioritize)")
                     .setValue(this.plugin.settings.mode || "queue")
                     .onChange(async (v) => {
                         this.plugin.settings.mode = v;
@@ -7188,14 +7188,14 @@ class DshNativeSettingTab extends PluginSettingTab {
                     })
             );
         // 5) 收发：两个开关（都是"人话"，留在常用）
-        new Setting(containerEl).setName("框选发送按钮").setDesc("在编辑器框选文字后，选区旁显示「发送到 DSH」浮动按钮（命令面板与右键菜单始终可用）。").addToggle((t) =>
+        new Setting(containerEl).setName("Selection send button").setDesc("Show a floating 'Send to DSH' button beside the selection when you highlight text in the editor (the command palette and context menu are always available).").addToggle((t) =>
             t.setValue(this.plugin.settings.selectionButton).onChange(async (v) => {
                 this.plugin.settings.selectionButton = v;
                 await this.plugin.saveSettings();
                 if (!v) this.plugin.hideSelectionButton();
             })
         );
-        new Setting(containerEl).setName("发送后自动打开面板").setDesc("从笔记发送文字到 DSH 后，自动打开/聚焦 DSH 面板查看回复。").addToggle((t) =>
+        new Setting(containerEl).setName("Open the panel automatically after sending").setDesc("After sending text from a note to DSH, automatically open or focus the DSH panel to see the reply.").addToggle((t) =>
             t.setValue(this.plugin.settings.openPanelOnSend).onChange(async (v) => {
                 this.plugin.settings.openPanelOnSend = v;
                 await this.plugin.saveSettings();
@@ -7203,19 +7203,19 @@ class DshNativeSettingTab extends PluginSettingTab {
         );
 
         // ===== 快捷操作（是动作，不是设置项）=====
-        new Setting(containerEl).setName("快捷操作").setHeading();
-        new Setting(containerEl).setName("在浏览器打开 DSH").setDesc("用系统默认浏览器打开 DSH Web GUI（独立窗口，不受侧栏面板限制）。").addButton((b) =>
-            b.setButtonText("打开").onClick(() => this.plugin.openDshInBrowser())
+        new Setting(containerEl).setName("Quick actions").setHeading();
+        new Setting(containerEl).setName("Open DSH in browser").setDesc("Open the DSH Web GUI in your default browser (a separate window that is not limited by the sidebar).").addButton((b) =>
+            b.setButtonText("Open").onClick(() => this.plugin.openDshInBrowser())
         );
-        new Setting(containerEl).setName("重启 DSH 服务").setDesc("仅对「旧版 dsh web」生效（结束占用端口的进程并重启）。连的是桌面版 App 时**不会**杀它的端口，只做重连/帮它打开。").addButton((b) =>
-            b.setButtonText("重启").onClick(async () => {
+        new Setting(containerEl).setName("Restart DSH service").setDesc("Only applies to 'Legacy dsh web' (stops the process using the port and restarts it). When connected to the desktop app, it does **not** touch its port; it only reconnects or helps open the app.").addButton((b) =>
+            b.setButtonText("Restart").onClick(async () => {
                 b.setDisabled(true);
                 await this.plugin.restartService();
                 b.setDisabled(false);
             })
         );
-        new Setting(containerEl).setName("一键检测并填入").setDesc("已安装 DSH 时，自动检测位置并填好启动命令 / 工作目录 / 安装目录。").addButton((b) =>
-            b.setButtonText("检测并填入").onClick(async () => {
+        new Setting(containerEl).setName("Detect and fill").setDesc("When DSH is installed, automatically detect its location and fill in the startup command, working directory, and installation directory.").addButton((b) =>
+            b.setButtonText("Detect and fill").onClick(async () => {
                 b.setDisabled(true);
                 const r = detectDsh();
                 if (r.found) {
@@ -7223,7 +7223,7 @@ class DshNativeSettingTab extends PluginSettingTab {
                     if (r.startupCwd) this.plugin.settings.vaultPath = r.startupCwd;
                     if (r.dir) this.plugin.settings.installDir = r.dir;
                     await this.plugin.saveSettings();
-                    new Notice("已自动填入：" + r.message);
+                    new Notice("Filled automatically: " + r.message);
                     this.display();
                 } else {
                     new Notice(r.message);
@@ -7236,52 +7236,52 @@ class DshNativeSettingTab extends PluginSettingTab {
         // 说明：Obsidian 没有原生"折叠分组"，用 <details> 实现；代价是设置搜索命中
         // 高级项时不会自动展开（已知取舍，写在 docs 里）。
         const adv = containerEl.createEl("details", { cls: "dsh-advanced-settings" });
-        adv.createEl("summary", { text: "高级（技术设置，通常不用动）" });
+        adv.createEl("summary", { text: "Advanced (technical settings; usually left unchanged)" });
         const advBody = adv.createDiv("dsh-advanced-body");
 
-        new Setting(advBody).setName("启动命令").setDesc("留空 = 自动探测本机 DSH 安装（推荐，跨机器可用）；也可手填，{port} 自动替换。必须以 vault 为 cwd 启动（见 AGENTS.md）。").addText((t) =>
-            t.setPlaceholder("留空 = 自动探测").setValue(this.plugin.settings.startupCommand).onChange(async (v) => {
+        new Setting(advBody).setName("Startup command").setDesc("Leave blank to auto-detect the local DSH installation (recommended; works across machines). You can also enter a command manually; {port} is replaced automatically. It must start with the vault as cwd (see AGENTS.md).").addText((t) =>
+            t.setPlaceholder("Leave blank to auto-detect").setValue(this.plugin.settings.startupCommand).onChange(async (v) => {
                 this.plugin.settings.startupCommand = v;
                 await this.plugin.saveSettings();
             })
         );
-        new Setting(advBody).setName("Vault 路径").setDesc("DSH 工作区绑定的文件夹；留空则用当前 vault 根目录。").addText((t) =>
+        new Setting(advBody).setName("Vault path").setDesc("The folder bound to the DSH workspace; when blank, the current vault root is used.").addText((t) =>
             t.setPlaceholder(this.plugin.app.vault.adapter.basePath).setValue(this.plugin.settings.vaultPath).onChange(async (v) => {
                 this.plugin.settings.vaultPath = v.trim();
                 await this.plugin.saveSettings();
             })
         );
         new Setting(advBody)
-            .setName("安装目标目录")
-            .setDesc("一键安装克隆到此目录。留空用 ~/deepseek-harness。")
+            .setName("Installation target directory")
+            .setDesc("The automatic installer clones into this directory. When blank, ~/deepseek-harness is used.")
             .addText((t) =>
                 t.setPlaceholder(defaultInstallDir).setValue(this.plugin.settings.installDir).onChange(async (v) => {
                     this.plugin.settings.installDir = v.trim();
                     await this.plugin.saveSettings();
                 })
             );
-        new Setting(advBody).setName("启动等待时间").setDesc("自动启动后等待服务就绪的最长时间（当前 " + Math.round(this.plugin.settings.readyTimeoutMs / 1000) + " 秒）；首次启动可能需 1–2 分钟。").addSlider((s) =>
+        new Setting(advBody).setName("Startup wait time").setDesc("Maximum time to wait for the service to become ready after auto-start (currently " + Math.round(this.plugin.settings.readyTimeoutMs / 1000) + " seconds); the first launch may take 1-2 minutes.").addSlider((s) =>
             s.setLimits(60, 600, 30).setValue(Math.round(this.plugin.settings.readyTimeoutMs / 1000)).onChange(async (v) => {
                 this.plugin.settings.readyTimeoutMs = v * 1000;
                 await this.plugin.saveSettings();
                 this.plugin.serviceManager.opts = this.plugin.getServiceOpts();
             })
         );
-        new Setting(advBody).setName("进程独立常驻").setDesc("开启后，插件启动的 DSH 进程在 Obsidian 退出后继续运行（默认关：随 Obsidian 退出而终止）。").addToggle((t) =>
+        new Setting(advBody).setName("Keep process running independently").setDesc("When enabled, a DSH process started by the plugin keeps running after Obsidian exits (default: off, terminate with Obsidian).").addToggle((t) =>
             t.setValue(this.plugin.settings.detached).onChange(async (v) => {
                 this.plugin.settings.detached = v;
                 await this.plugin.saveSettings();
                 this.plugin.serviceManager.opts = this.plugin.getServiceOpts();
             })
         );
-        new Setting(advBody).setName("安装地址").setDesc("克隆 DSH 的仓库地址；国内网络受限时可换代理镜像（如 https://gh-proxy.com/https://github.com/deepseek-ai/deepseek-harness.git）。").addText((t) =>
+        new Setting(advBody).setName("Install URL").setDesc("Repository URL to clone DSH from. If your network is restricted, you can use a proxy mirror (for example, https://gh-proxy.com/https://github.com/deepseek-ai/deepseek-harness.git).").addText((t) =>
             t.setPlaceholder(DEFAULT_DSH_REPO_URL).setValue(this.plugin.settings.installUrl).onChange(async (v) => {
                 this.plugin.settings.installUrl = v.trim() || DEFAULT_DSH_REPO_URL;
                 await this.plugin.saveSettings();
             })
         );
-        new Setting(advBody).setName("鉴权 Token（兜底）").setDesc("DSH 0.1.2+ 需要鉴权。正常留空：插件自动从 ~/.dsh/.credentials.yaml 铸永久 cookie。仅在自动鉴权失败时，把浏览器地址栏里的启动 token 粘到这里。").addText((t) =>
-            t.setPlaceholder("留空 = 自动铸 cookie").setValue(this.plugin.settings.authToken).onChange(async (v) => {
+        new Setting(advBody).setName("Authentication token (fallback)").setDesc("DSH 0.1.2+ requires authentication. Normally leave this blank: the plugin mints a persistent cookie from ~/.dsh/.credentials.yaml. Only if automatic authentication fails, paste the launch token from the browser address bar here.").addText((t) =>
+            t.setPlaceholder("Leave blank to mint a cookie automatically").setValue(this.plugin.settings.authToken).onChange(async (v) => {
                 this.plugin.settings.authToken = v.trim();
                 await this.plugin.saveSettings();
                 if (this.plugin.auth) this.plugin.auth.invalidate(); // 下次请求重走鉴权链
@@ -7290,8 +7290,8 @@ class DshNativeSettingTab extends PluginSettingTab {
         // 版本指纹（只读）：回答"Obsidian 到底加载到哪一版 main.js"——以前这条在最顶上占位，
         // 现在归入高级（日常不需要看，排障才要）。
         new Setting(advBody)
-            .setName("插件版本")
-            .setDesc("当前加载的 main.js 构建标识（版本号取自 manifest + 加载时间；反馈问题时对照用）。")
+            .setName("Plugin version")
+            .setDesc("The build identifier of the currently loaded main.js (version from the manifest plus load time; for reference when reporting issues).")
             .addText((t) => t.setValue((this.plugin && this.plugin._buildTag) || "?").setDisabled(true));
     }
 
@@ -7299,14 +7299,14 @@ class DshNativeSettingTab extends PluginSettingTab {
         if (!this._dshStatusEl) return;
         if (r.found) {
             this._dshStatusEl.setText(
-                "✓ 已找到 (" + r.kind + ")：" + (r.dir || "PATH") +
-                "\n启动命令：" + r.startupCommand +
-                (r.startupCwd ? "\ncwd：" + r.startupCwd : "")
+                "✓ Found (" + r.kind + "): " + (r.dir || "PATH") +
+                "\nStartup command: " + r.startupCommand +
+                (r.startupCwd ? "\ncwd: " + r.startupCwd : "")
             );
         } else {
             this._dshStatusEl.setText(
                 "✗ " + r.message +
-                "\n点击上方「一键安装」将克隆到：" + defaultInstallDir
+                "\nClick 'Install automatically' above to clone into: " + defaultInstallDir
             );
         }
     }
@@ -7364,25 +7364,25 @@ class DshNativePlugin extends Plugin {
 
         this.registerView(VIEW_TYPE, (leaf) => new DshNativeView(leaf, this));
 
-        this.addRibbonIcon("bot", "打开 DeepSeek Harness", () => this.activateView());
-        this.addCommand({ id: "open-panel", name: "打开面板", callback: () => this.activateView() });
-        this.addCommand({ id: "restart-service", name: "重启 DSH 服务", callback: () => this.restartService() });
+        this.addRibbonIcon("bot", "Open DeepSeek Harness", () => this.activateView());
+        this.addCommand({ id: "open-panel", name: "Open panel", callback: () => this.activateView() });
+        this.addCommand({ id: "restart-service", name: "Restart DSH service", callback: () => this.restartService() });
         this.addCommand({
             id: "open-in-browser",
-            name: "在浏览器打开 DSH",
+            name: "Open DSH in browser",
             callback: () => require("electron").shell.openExternal(`http://127.0.0.1:${this.activePort || this.settings.port}/`),
         });
         this.addCommand({
             id: "send-note-to-dsh",
-            name: "发送当前笔记到 DSH",
+            name: "Send current note to DSH",
             callback: () => this.sendCurrentNote(),
         });
         this.addCommand({
             id: "attach-active-context",
-            name: "引用选区/笔记到 DSH（Alt+K）",
+            name: "Quote selection/note to DSH (Alt+K)",
             callback: () => {
                 const view = this.getView();
-                if (!view) { new Notice("请先打开 DSH 面板"); return; }
+                if (!view) { new Notice("Open the DSH panel first"); return; }
                 view.attachActiveContext();
             },
         });
@@ -7435,7 +7435,7 @@ class DshNativePlugin extends Plugin {
             await this.auth.ensureCookie(`http://127.0.0.1:${port}`);
         }
         if (changed || !this.wsConnected) this.connectDshWs();
-        console.log(`[dsh-native] 协议代: ${detected.flavor}${detected.needsAuth ? " (auth)" : ""}`);
+        console.log(`[dsh-native] Protocol flavor: ${detected.flavor}${detected.needsAuth ? " (auth)" : ""}`);
         return detected;
     }
 
@@ -7522,7 +7522,7 @@ class DshNativePlugin extends Plugin {
         });
         req.on("response", (res) => {
             // 非 101（如 403/426）——握手被信任检查拒绝
-            console.error("[dsh-native] WS 握手失败:", res.statusCode);
+            console.error("[dsh-native] WS handshake failed:", res.statusCode);
             this.wsCloseReason = `hs:${res.statusCode}`;
             this.notifyStatusSubs();
             res.resume();
@@ -7736,7 +7736,7 @@ class DshNativePlugin extends Plugin {
     async openDesktopApp() {
         const exe = desktopAppExe();
         if (!exe) {
-            new Notice("没找到桌面版 App（%LOCALAPPDATA%\\Programs\\DeepSeek Harness）");
+            new Notice("Desktop app not found (%LOCALAPPDATA%\\Programs\\DeepSeek Harness)");
             return false;
         }
         try {
@@ -7750,10 +7750,10 @@ class DshNativePlugin extends Plugin {
                 windowsHide: false,
             });
             child.unref();
-            new Notice("正在打开桌面版 App…");
+            new Notice("Opening the desktop app...");
             return true;
         } catch (e) {
-            new Notice("打开桌面版失败：" + (e && e.message ? e.message : String(e)));
+            new Notice("Failed to open the desktop app: " + (e && e.message ? e.message : String(e)));
             return false;
         }
     }
@@ -7773,8 +7773,8 @@ class DshNativePlugin extends Plugin {
                 if (!picked) {
                     return {
                         kind: "failed",
-                        message: `已尝试打开桌面版 App，但 ${Math.ceil(Math.min(this.settings.readyTimeoutMs || 60000, 120000) / 1000)}s 内没有发现它的本地端口` +
-                            "（端口每次启动都会变；点面板上的「诊断 DSH」看发现结果）",
+                        message: `Tried to open the desktop app, but ${Math.ceil(Math.min(this.settings.readyTimeoutMs || 60000, 120000) / 1000)}s passed without its local port being discovered` +
+                            " (the port changes on every launch; click 'Diagnose DSH' in the panel to check discovery)",
                     };
                 }
             } else {
@@ -7798,7 +7798,7 @@ class DshNativePlugin extends Plugin {
         if (!det) {
             return {
                 kind: "failed",
-                message: `127.0.0.1:${this.activePort} 端口在监听，但没拿到 DSH 协议响应（鉴权失败或版本不匹配）——点面板上的「诊断 DSH」看详情`,
+                message: `127.0.0.1:${this.activePort} is listening, but did not return a DSH protocol response (authentication failed or version mismatch). Click 'Diagnose DSH' in the panel for details.`,
             };
         }
         return { kind: "online" };
@@ -7826,14 +7826,14 @@ class DshNativePlugin extends Plugin {
         if ((this.activeKind || "legacy") === "desktop") {
             const port = this.activePort;
             if (port && await tcpProbe(port, 800)) {
-                new Notice("当前连的是桌面版 App，它由 App 自己管理——插件不重启它，已重新连接");
+                new Notice("Currently connected to the desktop app, which manages itself. The plugin did not restart it; reconnected.");
             } else {
                 const opened = await this.openDesktopApp();
                 const picked = opened ? await this.waitForDesktopInstance() : null;
                 if (picked) {
-                    new Notice("桌面版 App 已就绪（端口 " + picked.port + "），已重新连接");
+                    new Notice("The desktop app is ready (port " + picked.port + "); reconnected");
                 } else {
-                    new Notice(opened ? "已尝试打开桌面版 App，但没发现它的本地端口" : "桌面版 App 没在运行，且未找到安装位置");
+                    new Notice(opened ? "Tried to open the desktop app, but its local port was not discovered" : "The desktop app is not running, and its installation location was not found");
                 }
             }
             const view0 = this.getView();
@@ -7843,7 +7843,7 @@ class DshNativePlugin extends Plugin {
         await killPort(this.activePort || this.settings.port);
         this.serviceManager.dispose();
         this.serviceManager.reset();
-        new Notice("DSH 服务已重启");
+        new Notice("DSH service restarted");
         const view = this.getView();
         if (view && view.boot) await view.boot();
     }
@@ -7889,7 +7889,7 @@ class DshNativePlugin extends Plugin {
         if (!this._selBtn) {
             const btn = document.createElement("button");
             btn.className = "dsh-native-send-btn";
-            btn.textContent = "发送到 DSH";
+            btn.textContent = "Send to DSH";
             btn.addEventListener("click", () => {
                 const send = this._pendingSelText;
                 this.hideSelectionButton();
@@ -7938,12 +7938,12 @@ class DshNativePlugin extends Plugin {
     async sendCurrentNote() {
         const view = this.getView();
         if (!view || !view.sessionId) {
-            new Notice("请先打开 DSH 面板并选择会话");
+            new Notice("Open the DSH panel and select a session first");
             return;
         }
         const active = this.app.workspace.getActiveFile();
         if (!active) {
-            new Notice("没有打开的笔记");
+            new Notice("No open note");
             return;
         }
         let text = await this.app.vault.read(active);
@@ -7953,14 +7953,14 @@ class DshNativePlugin extends Plugin {
         if (editor && editor.getSelection && editor.getSelection()) {
             text = editor.getSelection();
         }
-        const header = `以下是 Obsidian 笔记《${active.path}》的内容，请基于它回答：\n\n`;
+        const header = `The following is the content of the Obsidian note "${active.path}". Answer based on it:\n\n`;
         try {
             await this.api.prompt(view.sessionId, header + text.slice(0, 20000));
-            new Notice("已发送到 DSH");
+            new Notice("Sent to DSH");
             if (this.settings.openPanelOnSend) await this.activateView();
             if (!view.assistantEl) view.beginAssistantBubble();
         } catch (e) {
-            new Notice("发送失败：" + e.message);
+            new Notice("Send failed: " + e.message);
         }
     }
 

@@ -102,8 +102,8 @@ check("port 非法（0/NaN/空）→ 回落 3080",
 // 15) 标签人话（设置/诊断里直接展示）
 const discoveredCands = desktopCandidates([59204]);
 const fallbackCands = desktopCandidates([]);
-check("发现到端口时标签说明「自动发现」", discoveredCands[0].label.includes("自动发现") && discoveredCands[0].label.includes("59204"));
-check("未发现时标签标明「兼容端口」", fallbackCands[0].label.includes("兼容端口") && fallbackCands[0].label.includes("19387"));
+check("发现到端口时标签说明「auto-discovered」", discoveredCands[0].label.includes("auto-discovered") && discoveredCands[0].label.includes("59204"));
+check("未发现时标签标明「compatibility port」", fallbackCands[0].label.includes("compatibility port") && fallbackCands[0].label.includes("19387"));
 
 console.log(`\n${pass}/${pass + fail} passed`);
 process.exit(fail === 0 ? 0 : 1);

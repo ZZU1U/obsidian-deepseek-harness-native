@@ -3,7 +3,7 @@
     "name": "DeepSeek Harness Native",
     "version": "0.7.11",
     "minAppVersion": "1.7.2",
-    "description": "原生侧边栏外壳，驱动本地 DeepSeek Harness (DSH) Web GUI，带 vault 双向桥与自动服务管理。",
+    "description": "English-localized fork: native sidebar shell for the local DeepSeek Harness (DSH) Web GUI, with a two-way vault bridge and automatic service management.",
     "author": "wupang",
     "isDesktopOnly": true
 }

@@ -159,9 +159,9 @@ function makeView() {
     await new Promise((r) => setTimeout(r, 0)); // renderFoldSegments 是异步的（MarkdownRenderer）
     const bubble = v.messagesEl.children[0];
     check("助手气泡不再渲染 role 行", !v.messagesEl.querySelector(".dsh-msg-role"));
-    check("回合分叉线（第 N 轮）存在", !!bubble.querySelector(".dsh-fork-divider") && bubble.querySelector(".dsh-fork-divider-btn").textContent.includes("第 2 轮"));
+    check("回合分叉线（第 N 轮）存在", !!bubble.querySelector(".dsh-fork-divider") && bubble.querySelector(".dsh-fork-divider-btn").textContent.includes("Turn 2"));
     check("连续工具合并成工具组", !!bubble.querySelector(".dsh-tool-group"));
-    check("工具组头显示步数", bubble.querySelector(".dsh-tool-group-count").textContent.includes("2 步"),
+    check("工具组头显示步数", bubble.querySelector(".dsh-tool-group-count").textContent.includes("2 steps"),
         bubble.querySelector(".dsh-tool-group-count").textContent);
     check("单个工具仍是独立活动行", bubble.querySelectorAll(".dsh-activity").length >= 1);
     check("产物卡存在", !!bubble.querySelector(".dsh-files-card"));

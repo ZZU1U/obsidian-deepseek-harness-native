@@ -1,3 +1,41 @@
+# DeepSeek Harness Native - English fork
+
+A community fork of [wuruihi/obsidian-deepseek-harness-native](https://github.com/wuruihi/obsidian-deepseek-harness-native), based on upstream v0.7.11 (commit `b93fe15`). It keeps the same Obsidian plugin (`deepseek-harness-native`) and MIT license.
+
+## What this fork changes
+
+- **English interface.** The sidebar, settings, commands, notices, tool-group labels, token counters and other messages in `main.js` are in English.
+- **Current DSH authentication.** The local browser-session secret is read from the `client-connection/browser-session` record, not the earlier `client-remote-connection/browser-session` record. Minted v1 cookies now include `deviceKind: "unknown"` and a fresh 16-byte random nonce in the signed payload, alongside the authority and issued/expiry timestamps.
+- **Regression coverage.** `scripts/auth-compat-regress.mjs` is an offline test for record selection, HMAC and v1 claims using synthetic keys. UI assertions in the existing regression scripts were updated to the English strings.
+
+Tested on macOS with Obsidian 1.15.1 against the local DSH gateway on `127.0.0.1:3080`. Other DSH versions and operating systems were not tested by this fork.
+
+## Install this fork manually
+
+No fork release is published yet; use the files on this branch.
+
+1. Back up `<vault>/.obsidian/plugins/deepseek-harness-native/` before replacing anything.
+2. Copy `main.js`, `manifest.json` and `styles.css` from this branch into `<vault>/.obsidian/plugins/deepseek-harness-native/`. Keep your existing `data.json` so your settings stay intact.
+3. In Obsidian, reload the plugin: toggle it off and on under Settings -> Community plugins, or reload the app.
+4. Check that the sidebar and plugin settings are in English and that the panel connects to your local DSH instance.
+
+Automatic updates from the upstream repository may overwrite these changes; they will not include this fork's patches unless they are merged upstream. The original upstream README follows below.
+
+## Checks in this fork
+
+```sh
+set -e
+node --check main.js
+node scripts/auth-compat-regress.mjs
+for s in fence fold instance model perm question render startup stats view; do node "scripts/$s-regress.mjs"; done
+```
+
+## License
+
+MIT, © wupang (upstream). See [LICENSE](./LICENSE).
+
+---
+
 # DeepSeek Harness Native（DSH 原生面板）
 
 一个 Obsidian 插件，让你**直接在笔记侧边栏里打开本地 DeepSeek Harness（DSH）面板**，不用切到浏览器。把 DSH 的智能体对话、代码执行、文档检索能力嵌进你的笔记工作流，并自动管理本地 DSH 服务。
